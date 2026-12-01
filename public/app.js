@@ -1,0 +1,582 @@
+import { handleStaticSandboxApi } from './browser-sandbox.js';
+
+const state = {
+  staticMode: false,
+  config: null,
+  collectionId: null,
+  locale: 'en',
+  filename: null,
+  csvText: null,
+  headers: [],
+  sampleRows: [],
+  schema: null,
+  mapping: {},
+  plan: null,
+  filter: 'All',
+  job: null
+};
+
+const els = {
+  ariaStatus: document.getElementById('aria-status'),
+  modeBadge: document.getElementById('mode-badge'),
+  btnToggleSandbox: document.getElementById('btn-toggle-sandbox'),
+  btnResetSandbox: document.getElementById('btn-reset-sandbox'),
+  globalAlert: document.getElementById('global-alert'),
+  globalAlertTitle: document.getElementById('global-alert-title'),
+  globalAlertMsg: document.getElementById('global-alert-message'),
+  globalAlertAction: document.getElementById('global-alert-action'),
+  selectCollection: document.getElementById('select-collection'),
+  localeHelper: document.getElementById('locale-helper'),
+  dropzone: document.getElementById('dropzone'),
+  fileInput: document.getElementById('file-input'),
+  btnUseSample: document.getElementById('btn-use-sample'),
+  btnLoadCorrected: document.getElementById('btn-load-corrected'),
+  btnPreviewUploadError: document.getElementById('btn-preview-upload-error'),
+  panelUpload: document.getElementById('panel-upload'),
+  panelMap: document.getElementById('panel-map'),
+  panelPreview: document.getElementById('panel-preview'),
+  panelStale: document.getElementById('panel-stale'),
+  panelResults: document.getElementById('panel-results'),
+  panelSandbox: document.getElementById('panel-sandbox'),
+  mapFileSummary: document.getElementById('map-file-summary'),
+  mappingRows: document.getElementById('mapping-rows'),
+  sampleTable: document.getElementById('sample-table'),
+  btnChangeFile: document.getElementById('btn-change-file'),
+  btnGeneratePreview: document.getElementById('btn-generate-preview'),
+  previewSubtitle: document.getElementById('preview-subtitle'),
+  previewFilename: document.getElementById('preview-filename'),
+  previewFileMeta: document.getElementById('preview-file-meta'),
+  btnShowAllFilter: document.getElementById('btn-show-all-filter'),
+  previewStatusBanner: document.getElementById('preview-status-banner'),
+  previewRowList: document.getElementById('preview-row-list'),
+  btnBackToMap: document.getElementById('btn-back-to-map'),
+  btnCommitImport: document.getElementById('btn-commit-import'),
+  btnPreviewStale: document.getElementById('btn-preview-stale'),
+  staleAlertTitle: document.getElementById('stale-alert-title'),
+  staleAlertMessage: document.getElementById('stale-alert-message'),
+  btnRegeneratePreview: document.getElementById('btn-regenerate-preview'),
+  headingResults: document.getElementById('heading-results'),
+  resultsMeta: document.getElementById('results-meta'),
+  resultsBanner: document.getElementById('results-banner'),
+  resultsBannerTitle: document.getElementById('results-banner-title'),
+  resultsBannerSub: document.getElementById('results-banner-sub'),
+  resultsRowList: document.getElementById('results-row-list'),
+  linkWebflowCms: document.getElementById('link-webflow-cms'),
+  btnReviewRemaining: document.getElementById('btn-review-remaining'),
+  btnNewImport: document.getElementById('btn-new-import'),
+  btnCloseSandbox: document.getElementById('btn-close-sandbox'),
+  sandboxStagedJson: document.getElementById('sandbox-staged-json'),
+  sandboxLiveJson: document.getElementById('sandbox-live-json')
+};
+
+function announce(msg) {
+  els.ariaStatus.textContent = msg;
+}
+
+function showAlert(title, message, variant = 'error', actionLabel = null, onAction = null) {
+  els.globalAlert.hidden = false;
+  els.globalAlert.className = variant === 'warn' ? 'alert alert-warn' : 'alert';
+  els.globalAlertTitle.textContent = title;
+  els.globalAlertMsg.textContent = message;
+  if (actionLabel && onAction) {
+    els.globalAlertAction.hidden = false;
+    els.globalAlertAction.textContent = actionLabel;
+    els.globalAlertAction.onclick = onAction;
+  } else {
+    els.globalAlertAction.hidden = true;
+  }
+  announce(`${title}: ${message}`);
+}
+
+function clearAlert() {
+  els.globalAlert.hidden = true;
+}
+
+function setStep(activeStep) {
+  const order = ['upload', 'map', 'preview', 'results'];
+  const logicalStep = activeStep === 'stale' ? 'preview' : activeStep;
+  const idx = order.indexOf(logicalStep);
+  document.querySelectorAll('.step-item').forEach((el) => {
+    const sIdx = order.indexOf(el.dataset.step);
+    el.classList.toggle('active', sIdx === idx);
+    el.classList.toggle('done', sIdx < idx);
+  });
+
+  els.panelUpload.hidden = activeStep !== 'upload';
+  els.panelMap.hidden = activeStep !== 'map';
+  els.panelPreview.hidden = activeStep !== 'preview';
+  els.panelStale.hidden = activeStep !== 'stale';
+  els.panelResults.hidden = activeStep !== 'results';
+}
+
+async function api(path, options = {}) {
+  if (state.staticMode) {
+    return handleStaticSandboxApi(path, options);
+  }
+  try {
+    const res = await fetch(path, {
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      ...options
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (res.status === 404 || !contentType.includes('application/json')) {
+      state.staticMode = true;
+      return handleStaticSandboxApi(path, options);
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error || `Request failed (${res.status})`);
+      err.code = data.code;
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  } catch (err) {
+    if (err.name === 'TypeError') {
+      state.staticMode = true;
+      return handleStaticSandboxApi(path, options);
+    }
+    throw err;
+  }
+}
+
+async function init() {
+  try {
+    const cfg = await api('/api/studio/config');
+    state.config = cfg;
+    state.locale = cfg.defaultLocale;
+    els.modeBadge.textContent = cfg.mode === 'sandbox' ? 'Webflow sandbox' : 'Live Webflow API';
+    els.localeHelper.textContent = `Primary locale · ${cfg.mode === 'sandbox' ? 'Sandbox' : 'Live'}`;
+
+    if (cfg.mode === 'sandbox') {
+      els.btnToggleSandbox.hidden = false;
+      els.btnResetSandbox.hidden = false;
+    }
+
+    els.selectCollection.innerHTML = '';
+    for (const col of cfg.collections) {
+      const opt = document.createElement('option');
+      opt.value = col.id;
+      opt.textContent = col.displayName;
+      els.selectCollection.appendChild(opt);
+    }
+    state.collectionId = cfg.collections[0]?.id || null;
+    setStep('upload');
+  } catch (err) {
+    showAlert('Initialization failed', err.message);
+  }
+}
+
+async function handleCsvInput(filename, csvText) {
+  clearAlert();
+  try {
+    state.collectionId = els.selectCollection.value;
+    const data = await api('/api/studio/parse', {
+      method: 'POST',
+      body: JSON.stringify({
+        collectionId: state.collectionId,
+        filename,
+        csvText
+      })
+    });
+
+    if (state.plan) {
+      await api(`/api/studio/plans/${encodeURIComponent(state.plan.planId)}/invalidate`, { method: 'POST' }).catch(() => {});
+      state.plan = null;
+    }
+
+    state.filename = data.filename;
+    state.csvText = csvText;
+    state.headers = data.headers;
+    state.sampleRows = data.sampleRows;
+    state.schema = data.schema;
+    state.mapping = data.suggestedMapping;
+
+    renderMappingStep(data.totalRows);
+    setStep('map');
+    announce(`Parsed ${data.filename} with ${data.totalRows} data rows.`);
+  } catch (err) {
+    showAlert('CSV could not be read', err.message);
+  }
+}
+
+function renderMappingStep(totalRows) {
+  els.mapFileSummary.textContent = `${state.filename} — ${totalRows} data rows, ${state.headers.length} columns`;
+
+  els.mappingRows.innerHTML = '';
+  for (const field of state.schema.fields) {
+    const row = document.createElement('div');
+    row.className = 'mapping-row';
+
+    const labelDiv = document.createElement('div');
+    labelDiv.innerHTML = `<strong>${escapeHtml(field.displayName)}</strong>${
+      field.isRequired ? ' <span class="badge badge-conflict">Required</span>' : ' <span class="muted text-sm">(Optional)</span>'
+    }<div class="muted text-sm">API slug: <code>${escapeHtml(field.slug)}</code> · ${escapeHtml(field.type)}</div>`;
+
+    const select = document.createElement('select');
+    select.className = 'input';
+    select.setAttribute('aria-label', `Map CSV column for ${field.displayName}`);
+
+    const ignoreOpt = document.createElement('option');
+    ignoreOpt.value = '';
+    ignoreOpt.textContent = '— Ignore / Do not map —';
+    select.appendChild(ignoreOpt);
+
+    for (const h of state.headers) {
+      const opt = document.createElement('option');
+      opt.value = h;
+      opt.textContent = h;
+      if (state.mapping[field.slug] === h) opt.selected = true;
+      select.appendChild(opt);
+    }
+
+    select.addEventListener('change', async () => {
+      state.mapping[field.slug] = select.value;
+      if (state.plan) {
+        await api(`/api/studio/plans/${encodeURIComponent(state.plan.planId)}/invalidate`, { method: 'POST' }).catch(() => {});
+        state.plan = null;
+      }
+    });
+
+    row.appendChild(labelDiv);
+    row.appendChild(select);
+    els.mappingRows.appendChild(row);
+  }
+
+  const thead = `<thead><tr><th>#</th>${state.headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>`;
+  const tbody = `<tbody>${state.sampleRows
+    .map(
+      (r) =>
+        `<tr><td>${r.rowNumber}</td>${state.headers
+          .map((h) => {
+            const val = escapeHtml(r.values[h] ?? '');
+            return `<td title="${val}">${val}</td>`;
+          })
+          .join('')}</tr>`
+    )
+    .join('')}</tbody>`;
+  els.sampleTable.innerHTML = thead + tbody;
+}
+
+async function generatePreview() {
+  clearAlert();
+  els.btnGeneratePreview.disabled = true;
+  els.btnGeneratePreview.textContent = 'Generating preview…';
+
+  try {
+    const previousPlanId = state.plan?.planId || null;
+    const data = await api('/api/studio/preview', {
+      method: 'POST',
+      body: JSON.stringify({
+        collectionId: state.collectionId,
+        locale: state.locale,
+        csvText: state.csvText,
+        mapping: state.mapping,
+        previousPlanId
+      })
+    });
+
+    state.plan = data.plan;
+    state.filter = 'All';
+    renderPreviewStep();
+    setStep('preview');
+    announce(
+      `Preview ready: ${data.plan.counts.create} creates, ${data.plan.counts.update} updates, ${data.plan.counts.unchanged} unchanged, ${data.plan.counts.conflict} conflicts.`
+    );
+  } catch (err) {
+    showAlert('Preview Error', err.message);
+  } finally {
+    els.btnGeneratePreview.disabled = false;
+    els.btnGeneratePreview.textContent = 'Generate preview';
+  }
+}
+
+function renderPreviewStep() {
+  const plan = state.plan;
+  const actionable = plan.counts.create + plan.counts.update;
+
+  els.previewSubtitle.textContent =
+    plan.counts.conflict > 0
+      ? `${plan.counts.conflict} record(s) have conflicts that must be resolved before importing.`
+      : actionable > 0
+      ? `${actionable} record(s) are ready to import.`
+      : 'All records match the current staged CMS items.';
+
+  document.getElementById('count-create').textContent = plan.counts.create;
+  document.getElementById('count-update').textContent = plan.counts.update;
+  document.getElementById('count-unchanged').textContent = plan.counts.unchanged;
+  document.getElementById('count-conflict').textContent = plan.counts.conflict;
+
+  document.querySelectorAll('.stat-card').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.filter === state.filter);
+  });
+  els.btnShowAllFilter.hidden = state.filter === 'All';
+
+  els.previewFilename.textContent = state.filename || 'upload.csv';
+  els.previewFileMeta.textContent = `${plan.counts.total} records · Drafts only`;
+
+  if (plan.counts.conflict > 0) {
+    els.previewStatusBanner.hidden = false;
+    els.previewStatusBanner.className = 'status-banner error';
+    els.previewStatusBanner.textContent = `Import disabled: resolve ${plan.counts.conflict} conflict(s) in your CSV or mapping and generate a fresh preview.`;
+    els.btnCommitImport.disabled = true;
+  } else if (actionable === 0) {
+    els.previewStatusBanner.hidden = false;
+    els.previewStatusBanner.className = 'status-banner warn';
+    els.previewStatusBanner.textContent = 'Nothing to import: every row is already unchanged in staged CMS.';
+    els.btnCommitImport.disabled = true;
+  } else {
+    els.previewStatusBanner.hidden = true;
+    els.btnCommitImport.disabled = false;
+  }
+
+  const visibleRows =
+    state.filter === 'All' ? plan.rows : plan.rows.filter((r) => r.classification === state.filter);
+
+  els.previewRowList.innerHTML = visibleRows
+    .map((r) => {
+      const badgeClass = `badge-${r.classification.toLowerCase()}`;
+      const titleText = escapeHtml(r.name || r.slug || `Record ${r.rowNumber}`);
+      const catLine = r.categoryDisplay ? `<p class="row-card-detail">Category: ${escapeHtml(r.categoryDisplay.name)}</p>` : '';
+      const diffsHtml =
+        r.changedFields.length > 0 && r.classification === 'Update'
+          ? r.changedFields
+              .map(
+                (d) =>
+                  `<p class="row-card-detail">${escapeHtml(d.displayName)}: ${
+                    d.before !== null ? `<span class="diff-before">${escapeHtml(d.before)}</span>` : ''
+                  }<span class="diff-after">${escapeHtml(d.after)}</span></p>`
+              )
+              .join('')
+          : '';
+      const issuesHtml =
+        r.issues.length > 0
+          ? `<ul class="issue-list">${r.issues.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul>`
+          : '';
+
+      return `<div class="row-card">
+        <div class="row-card-main">
+          <p class="row-card-title">${r.rowNumber}. ${titleText}</p>
+          <p class="row-card-slug">${escapeHtml(r.slug || '(blank)')}</p>
+          ${catLine}
+          ${diffsHtml}
+          ${issuesHtml}
+        </div>
+        <span class="badge ${badgeClass}">${escapeHtml(r.classification)}</span>
+      </div>`;
+    })
+    .join('');
+}
+
+function showStalePreviewState(title = 'Preview expired', message = 'Review the refreshed plan to confirm that the destination values still match your intended changes.') {
+  clearAlert();
+  els.staleAlertTitle.textContent = title;
+  els.staleAlertMessage.textContent = message;
+  setStep('stale');
+  announce(`${title}. Regenerate preview to continue.`);
+}
+
+async function commitImport() {
+  if (!state.plan) return;
+  clearAlert();
+  els.btnCommitImport.disabled = true;
+  els.btnCommitImport.textContent = 'Importing drafts…';
+
+  try {
+    const data = await api(`/api/studio/plans/${encodeURIComponent(state.plan.planId)}/commit`, {
+      method: 'POST'
+    });
+    state.job = data.job;
+    renderResultsStep();
+    setStep('results');
+    announce(`Import ${data.job.status}: ${data.job.summary.completed} drafts written.`);
+    if (!els.panelSandbox.hidden) {
+      await refreshSandboxPanel();
+    }
+  } catch (err) {
+    if (err.code === 'PLAN_EXPIRED' || err.code === 'PLAN_INVALIDATED' || err.code === 'CMS_DRIFT' || err.code === 'SCHEMA_DRIFT') {
+      showStalePreviewState('Preview expired', err.message);
+    } else {
+      showAlert('Import Failed', err.message);
+    }
+    els.btnCommitImport.disabled = false;
+  } finally {
+    els.btnCommitImport.textContent = 'Import drafts';
+  }
+}
+
+function renderResultsStep() {
+  const job = state.job;
+  const unresolvedCount = job.summary.failed + job.summary.uncertain;
+  const isPartial = unresolvedCount > 0 && job.summary.completed > 0;
+
+  els.headingResults.textContent = isPartial ? 'Import partially completed' : 'Import completed';
+  els.resultsMeta.textContent = isPartial
+    ? 'Review the results before retrying unconfirmed records.'
+    : `${job.summary.completed} of ${job.summary.total} records applied as staged drafts.`;
+
+  els.resultsBanner.hidden = false;
+  els.resultsBannerTitle.textContent = `${job.summary.completed} of ${job.summary.total} records applied`;
+  els.resultsBannerSub.textContent = isPartial
+    ? 'Retry only the failed and skipped rows after a fresh preview.'
+    : 'Live published items remain unchanged until published in Webflow CMS.';
+
+  els.linkWebflowCms.href = job.cmsDashboardUrl;
+  els.linkWebflowCms.hidden = isPartial;
+  els.btnReviewRemaining.hidden = !isPartial;
+
+  const rowByNum = new Map((state.plan?.rows || []).map((r) => [r.rowNumber, r]));
+
+  els.resultsRowList.innerHTML = job.ledger
+    .map((entry) => {
+      const planRow = rowByNum.get(entry.rowNumber);
+      const titleText = escapeHtml(planRow?.name || entry.slug || `Record ${entry.rowNumber}`);
+
+      let badgeLabel = 'Draft';
+      let badgeClass = 'badge-draft';
+      let detailText = 'Created as a draft.';
+
+      if (entry.outcome === 'completed' && entry.action === 'update') {
+        badgeLabel = 'Staged';
+        badgeClass = 'badge-staged';
+        detailText = 'Updated the staged summary.';
+      } else if (entry.outcome === 'failed' || entry.outcome === 'uncertain') {
+        badgeLabel = 'Failed';
+        badgeClass = 'badge-failed';
+        detailText = entry.error || 'The request failed. Recheck the collection before retrying.';
+      } else if (entry.outcome === 'skipped') {
+        badgeLabel = 'Skipped';
+        badgeClass = 'badge-skipped';
+        detailText = entry.error || 'Unchanged in staged CMS.';
+      }
+
+      return `<div class="row-card">
+        <div class="row-card-main">
+          <p class="row-card-title">${entry.rowNumber}. ${titleText}</p>
+          <p class="row-card-slug">${escapeHtml(entry.slug)}</p>
+          <p class="row-card-detail">${escapeHtml(detailText)}</p>
+        </div>
+        <span class="badge ${badgeClass}">${badgeLabel}</span>
+      </div>`;
+    })
+    .join('');
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+async function refreshSandboxPanel() {
+  const data = await api('/api/studio/sandbox/state');
+  els.sandboxStagedJson.textContent = JSON.stringify(data.stagedResources, null, 2);
+  els.sandboxLiveJson.textContent = JSON.stringify(data.liveResources, null, 2);
+}
+
+// Event Wiring
+els.dropzone.addEventListener('click', (e) => {
+  if (e.target === els.btnUseSample) return;
+  els.fileInput.click();
+});
+els.dropzone.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    els.fileInput.click();
+  }
+});
+els.dropzone.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  els.dropzone.classList.add('dragover');
+});
+els.dropzone.addEventListener('dragleave', () => els.dropzone.classList.remove('dragover'));
+els.dropzone.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  els.dropzone.classList.remove('dragover');
+  const file = e.dataTransfer?.files?.[0];
+  if (file) await handleCsvInput(file.name, await file.text());
+});
+els.fileInput.addEventListener('change', async () => {
+  const file = els.fileInput.files?.[0];
+  if (file) await handleCsvInput(file.name, await file.text());
+  els.fileInput.value = '';
+});
+
+els.btnUseSample.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const data = await api('/api/studio/fixtures/sample-resources-conflicts.csv');
+  await handleCsvInput(data.filename, data.csvText);
+});
+
+els.btnLoadCorrected.addEventListener('click', async () => {
+  const data = await api('/api/studio/fixtures/sample-resources-corrected.csv');
+  await handleCsvInput(data.filename, data.csvText);
+});
+
+els.btnPreviewUploadError.addEventListener('click', async () => {
+  const malformedCsv =
+    'Title,URL Slug,Description,Category Slug\n' +
+    'Getting Started,getting-started,Updated onboarding checklist.,guides\n' +
+    'API Quickstart,api-quickstart,Make your first API request.,guides\n' +
+    'Release Checklist,release-checklist,"Unclosed quote here,release-notes\n';
+  await handleCsvInput('malformed-sample.csv', malformedCsv);
+});
+
+els.btnChangeFile.addEventListener('click', () => setStep('upload'));
+els.btnGeneratePreview.addEventListener('click', generatePreview);
+els.btnBackToMap.addEventListener('click', () => setStep('map'));
+els.btnCommitImport.addEventListener('click', commitImport);
+els.btnPreviewStale.addEventListener('click', () => showStalePreviewState());
+els.btnRegeneratePreview.addEventListener('click', generatePreview);
+
+els.btnReviewRemaining.addEventListener('click', async () => {
+  if (!state.job || !state.csvText) return;
+  const unresolvedRowNums = new Set(
+    state.job.ledger
+      .filter((e) => e.outcome === 'failed' || e.outcome === 'uncertain' || (e.outcome === 'skipped' && e.action !== 'skip'))
+      .map((e) => e.rowNumber)
+  );
+  if (unresolvedRowNums.size === 0) return;
+  const lines = state.csvText.trim().split(/\r?\n/);
+  const headerLine = lines[0];
+  const filteredLines = [headerLine, ...Array.from(unresolvedRowNums).map((n) => lines[n]).filter(Boolean)];
+  state.csvText = filteredLines.join('\n');
+  await generatePreview();
+});
+
+els.btnNewImport.addEventListener('click', () => {
+  state.plan = null;
+  state.job = null;
+  clearAlert();
+  setStep('upload');
+});
+
+document.querySelectorAll('.stat-card').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.filter = state.filter === btn.dataset.filter ? 'All' : btn.dataset.filter;
+    renderPreviewStep();
+  });
+});
+
+els.btnShowAllFilter.addEventListener('click', () => {
+  state.filter = 'All';
+  renderPreviewStep();
+});
+
+els.btnToggleSandbox.addEventListener('click', async () => {
+  els.panelSandbox.hidden = !els.panelSandbox.hidden;
+  if (!els.panelSandbox.hidden) await refreshSandboxPanel();
+});
+els.btnCloseSandbox.addEventListener('click', () => {
+  els.panelSandbox.hidden = true;
+});
+els.btnResetSandbox.addEventListener('click', async () => {
+  await api('/api/studio/sandbox/reset', { method: 'POST' });
+  if (!els.panelSandbox.hidden) await refreshSandboxPanel();
+  announce('Sandbox CMS reset to initial seed state.');
+});
+
+init();

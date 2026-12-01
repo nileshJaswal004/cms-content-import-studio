@@ -1,0 +1,13 @@
+{
+  "name": "cms-content-import-studio",
+  "version": "1.0.0",
+  "description": "Webflow CMS Content Import Studio with CSV parsing, column mapping, dry-run diff preview, and staged draft imports.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

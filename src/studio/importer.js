@@ -1,0 +1,356 @@
+import crypto from 'node:crypto';
+import { computeSchemaHash } from './planner.js';
+
+/**
+ * Per-collection + locale serialization lock & durable job ledger.
+ */
+export class ImportCoordinator {
+  constructor() {
+    this.collectionLocks = new Map(); // `${collectionId}:${locale}` -> Promise chain
+    this.activePlanLocks = new Set(); // planIds currently executing or already committed
+    this.jobs = new Map(); // jobId -> job record
+  }
+
+  async withCollectionLock(collectionId, locale, fn) {
+    const key = `${collectionId}:${locale}`;
+    const prev = this.collectionLocks.get(key) || Promise.resolve();
+    let release;
+    const next = new Promise((resolve) => {
+      release = resolve;
+    });
+    const chained = prev.then(() => next);
+    this.collectionLocks.set(key, chained);
+
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.collectionLocks.get(key) === chained) {
+        this.collectionLocks.delete(key);
+      }
+    }
+  }
+
+  listJobs(actor = null) {
+    const all = Array.from(this.jobs.values()).sort(
+      (a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()
+    );
+    return actor ? all.filter((j) => j.actor === actor) : all;
+  }
+
+  getJob(jobId) {
+    return this.jobs.get(jobId) || null;
+  }
+
+  /**
+   * Execute a reviewed import plan against staged CMS endpoints with isDraft: true.
+   */
+  async executePlan({ plan, cmsClient, actor, onProgress }) {
+    if (!plan) {
+      throw Object.assign(new Error('Import plan not found.'), { code: 'PLAN_NOT_FOUND', status: 404 });
+    }
+    if (plan.actor !== actor) {
+      throw Object.assign(new Error('Forbidden: you do not own this import plan.'), { code: 'FORBIDDEN', status: 403 });
+    }
+    if (plan.invalidated) {
+      throw Object.assign(new Error('Preview was invalidated by mapping or CSV changes. Generate a fresh preview.'), {
+        code: 'PLAN_INVALIDATED',
+        status: 409
+      });
+    }
+    if (plan.expired || Date.now() > new Date(plan.expiresAt).getTime()) {
+      throw Object.assign(new Error('Preview plan has expired. Generate a fresh preview.'), {
+        code: 'PLAN_EXPIRED',
+        status: 409
+      });
+    }
+    if (plan.counts.conflict > 0) {
+      throw Object.assign(new Error('Batch contains conflicts. Resolve all conflicts before importing.'), {
+        code: 'PLAN_HAS_CONFLICTS',
+        status: 400
+      });
+    }
+    if (plan.counts.create + plan.counts.update === 0) {
+      throw Object.assign(new Error('Nothing to import: all rows are unchanged.'), {
+        code: 'NOTHING_TO_IMPORT',
+        status: 400
+      });
+    }
+    if (this.activePlanLocks.has(plan.planId)) {
+      throw Object.assign(new Error('Duplicate submission blocked: this plan is already running or completed.'), {
+        code: 'DUPLICATE_SUBMISSION',
+        status: 409
+      });
+    }
+
+    this.activePlanLocks.add(plan.planId);
+
+    const jobId = `job_${crypto.randomBytes(6).toString('hex')}`;
+    const job = {
+      jobId,
+      planId: plan.planId,
+      actor,
+      collectionId: plan.collectionId,
+      collectionName: plan.collectionName,
+      locale: plan.locale,
+      status: 'running',
+      startedAt: new Date().toISOString(),
+      completedAt: null,
+      cmsDashboardUrl: cmsClient.getCmsDashboardUrl(plan.collectionId),
+      summary: {
+        total: plan.rows.length,
+        completed: 0,
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        failed: 0,
+        uncertain: 0
+      },
+      ledger: []
+    };
+    this.jobs.set(jobId, job);
+
+    try {
+      return await this.withCollectionLock(plan.collectionId, plan.locale, async () => {
+        // Revalidate schema & CMS state before writing
+        const currentSchema = await cmsClient.getCollectionSchema(plan.collectionId);
+        if (computeSchemaHash(currentSchema) !== plan.schemaHash) {
+          throw Object.assign(new Error('Collection schema changed since preview. Generate a fresh preview.'), {
+            code: 'SCHEMA_DRIFT',
+            status: 409
+          });
+        }
+
+        const [currentStaged, currentLive] = await Promise.all([
+          cmsClient.listStagedItems(plan.collectionId, plan.locale),
+          cmsClient.listLiveItems(plan.collectionId, plan.locale)
+        ]);
+
+        const stagedById = new Map(currentStaged.map((i) => [i.id, i]));
+        const stagedBySlug = new Map(
+          currentStaged.map((i) => [String(i.fieldData?.slug || '').trim().toLowerCase(), i])
+        );
+        const liveBySlug = new Map(
+          currentLive.map((i) => [String(i.fieldData?.slug || '').trim().toLowerCase(), i])
+        );
+
+        // Verify expected target snapshots have not drifted
+        for (const [itemId, snap] of Object.entries(plan.expectedTargetSnapshots)) {
+          const current = stagedById.get(itemId);
+          if (!current || current.lastUpdated !== snap.lastUpdated || current.isArchived !== snap.isArchived) {
+            throw Object.assign(
+              new Error(`CMS drift detected on item "${itemId}" since preview. Generate a fresh preview.`),
+              { code: 'CMS_DRIFT', status: 409 }
+            );
+          }
+        }
+
+        // Verify no new collisions appeared for creates
+        for (const row of plan.rows) {
+          if (row.classification === 'Create') {
+            if (stagedBySlug.has(row.slug) || liveBySlug.has(row.slug)) {
+              throw Object.assign(
+                new Error(`CMS drift detected: slug "${row.slug}" is no longer free. Generate a fresh preview.`),
+                { code: 'CMS_DRIFT', status: 409 }
+              );
+            }
+          }
+        }
+
+        let haltedOnAmbiguous = false;
+
+        for (const row of plan.rows) {
+          const operationId = `op_${crypto.randomBytes(5).toString('hex')}`;
+
+          if (row.classification === 'Unchanged') {
+            job.summary.skipped++;
+            job.ledger.push({
+              operationId,
+              rowNumber: row.rowNumber,
+              slug: row.slug,
+              action: 'skip',
+              outcome: 'skipped',
+              itemId: row.targetItemId,
+              error: null
+            });
+            onProgress?.(job);
+            continue;
+          }
+
+          if (haltedOnAmbiguous) {
+            job.summary.skipped++;
+            job.ledger.push({
+              operationId,
+              rowNumber: row.rowNumber,
+              slug: row.slug,
+              action: row.classification.toLowerCase(),
+              outcome: 'skipped',
+              itemId: row.targetItemId,
+              error: 'Stopped after ambiguous write result on an earlier row. Re-preview before retrying.'
+            });
+            onProgress?.(job);
+            continue;
+          }
+
+          // Per-row pre-write recheck
+          if (row.classification === 'Update') {
+            const latest = await cmsClient.getStagedItem(plan.collectionId, row.targetItemId, plan.locale);
+            const expected = plan.expectedTargetSnapshots[row.targetItemId];
+            if (!latest || (expected && latest.lastUpdated !== expected.lastUpdated)) {
+              job.summary.failed++;
+              job.ledger.push({
+                operationId,
+                rowNumber: row.rowNumber,
+                slug: row.slug,
+                action: 'update',
+                outcome: 'failed',
+                itemId: row.targetItemId,
+                error: 'Target item changed in CMS right before write (drift detected).'
+              });
+              onProgress?.(job);
+              continue;
+            }
+          }
+
+          try {
+            if (row.classification === 'Create') {
+              const created = await cmsClient.createStagedItem(
+                plan.collectionId,
+                plan.locale,
+                row.patchFieldData,
+                { isDraft: true }
+              );
+              job.summary.completed++;
+              job.summary.created++;
+              job.ledger.push({
+                operationId,
+                rowNumber: row.rowNumber,
+                slug: row.slug,
+                action: 'create',
+                outcome: 'completed',
+                itemId: created.id,
+                error: null
+              });
+            } else if (row.classification === 'Update') {
+              const updated = await cmsClient.updateStagedItem(
+                plan.collectionId,
+                row.targetItemId,
+                plan.locale,
+                row.patchFieldData,
+                { isDraft: true }
+              );
+              job.summary.completed++;
+              job.summary.updated++;
+              job.ledger.push({
+                operationId,
+                rowNumber: row.rowNumber,
+                slug: row.slug,
+                action: 'update',
+                outcome: 'completed',
+                itemId: updated.id,
+                error: null
+              });
+            }
+          } catch (writeErr) {
+            // Reconcile uncertain write (timeout / 5xx / network error) by slug & item ID before retrying
+            const reconciled = await reconcileUncertainWrite(cmsClient, plan.collectionId, plan.locale, row);
+            if (reconciled.status === 'confirmed') {
+              job.summary.completed++;
+              if (row.classification === 'Create') job.summary.created++;
+              else job.summary.updated++;
+              job.ledger.push({
+                operationId,
+                rowNumber: row.rowNumber,
+                slug: row.slug,
+                action: row.classification.toLowerCase(),
+                outcome: 'completed',
+                itemId: reconciled.itemId,
+                error: 'Recovered via post-timeout reconciliation.'
+              });
+            } else if (reconciled.status === 'ambiguous') {
+              haltedOnAmbiguous = true;
+              job.summary.uncertain++;
+              job.ledger.push({
+                operationId,
+                rowNumber: row.rowNumber,
+                slug: row.slug,
+                action: row.classification.toLowerCase(),
+                outcome: 'uncertain',
+                itemId: row.targetItemId,
+                error: `Uncertain write (${writeErr.message}). Reconciliation was ambiguous; generate a fresh preview.`
+              });
+            } else {
+              job.summary.failed++;
+              job.ledger.push({
+                operationId,
+                rowNumber: row.rowNumber,
+                slug: row.slug,
+                action: row.classification.toLowerCase(),
+                outcome: 'failed',
+                itemId: row.targetItemId,
+                error: writeErr.message
+              });
+            }
+          }
+
+          onProgress?.(job);
+        }
+
+        if (job.summary.uncertain > 0) {
+          job.status = 'halted_ambiguous';
+        } else if (job.summary.failed > 0 && job.summary.completed > 0) {
+          job.status = 'partial_failure';
+        } else if (job.summary.failed > 0 && job.summary.completed === 0) {
+          job.status = 'failed';
+        } else {
+          job.status = 'completed';
+        }
+        job.completedAt = new Date().toISOString();
+        return job;
+      });
+    } catch (err) {
+      // Release plan lock if we failed pre-write validation (drift, etc.) so user can re-preview,
+      // though a fresh preview will get a new planId anyway.
+      job.status = 'aborted';
+      job.completedAt = new Date().toISOString();
+      job.error = err.message;
+      throw err;
+    }
+  }
+}
+
+async function reconcileUncertainWrite(cmsClient, collectionId, locale, row) {
+  try {
+    if (row.targetItemId) {
+      const item = await cmsClient.getStagedItem(collectionId, row.targetItemId, locale);
+      if (!item) return { status: 'ambiguous', itemId: row.targetItemId };
+      const allMatch = Object.entries(row.patchFieldData).every(
+        ([k, v]) => String(item.fieldData?.[k] ?? '') === String(v)
+      );
+      return allMatch
+        ? { status: 'confirmed', itemId: item.id }
+        : { status: 'not_applied', itemId: item.id };
+    }
+
+    const staged = await cmsClient.listStagedItems(collectionId, locale);
+    const matching = staged.filter(
+      (i) => String(i.fieldData?.slug || '').trim().toLowerCase() === row.slug
+    );
+    if (matching.length === 0) {
+      return { status: 'not_applied', itemId: null };
+    }
+    if (matching.length > 1) {
+      return { status: 'ambiguous', itemId: null };
+    }
+    const found = matching[0];
+    const allMatch = Object.entries(row.patchFieldData).every(
+      ([k, v]) => String(found.fieldData?.[k] ?? '') === String(v)
+    );
+    return allMatch
+      ? { status: 'confirmed', itemId: found.id }
+      : { status: 'ambiguous', itemId: found.id };
+  } catch {
+    return { status: 'ambiguous', itemId: row.targetItemId || null };
+  }
+}

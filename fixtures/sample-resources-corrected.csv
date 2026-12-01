@@ -1,0 +1,5 @@
+Title,URL Slug,Description,Category Slug
+Getting Started,getting-started,Updated onboarding checklist.,guides
+API Quickstart,api-quickstart,Make your first API request.,guides
+Release Checklist,release-checklist,Steps to run before release.,release-notes
+Migration Notes,migration-notes,Move existing content safely.,guides

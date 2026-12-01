@@ -1,0 +1,443 @@
+import crypto from 'node:crypto';
+
+export const DEFAULT_PLAN_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const RESERVED_SLUGS = new Set(['new', 'edit', 'admin', 'api', 'cms', 'index', 'preview', 'draft']);
+
+const FIELD_HEADER_ALIASES = {
+  name: ['name', 'title', 'resource name', 'resource title', 'heading'],
+  slug: ['slug', 'url slug', 'url-slug', 'permalink', 'handle'],
+  summary: ['summary', 'description', 'excerpt', 'blurb', 'intro'],
+  category: ['category', 'category slug', 'category-slug', 'categories', 'type']
+};
+
+export function suggestMappings(headers, schemaFields) {
+  const mapping = {};
+  const usedHeaders = new Set();
+
+  for (const field of schemaFields) {
+    const aliases = FIELD_HEADER_ALIASES[field.slug] || [field.slug.toLowerCase(), field.displayName.toLowerCase()];
+    const match = headers.find((h) => {
+      if (usedHeaders.has(h)) return false;
+      const norm = h.trim().toLowerCase();
+      return aliases.includes(norm) || norm === field.slug.toLowerCase() || norm === field.displayName.toLowerCase();
+    });
+    if (match) {
+      mapping[field.slug] = match;
+      usedHeaders.add(match);
+    } else {
+      mapping[field.slug] = '';
+    }
+  }
+  return mapping;
+}
+
+export function validateMapping(mapping, schemaFields, headers) {
+  const errors = [];
+  const headerSet = new Set(headers);
+  const usedSources = new Map();
+
+  for (const field of schemaFields) {
+    const sourceCol = (mapping[field.slug] || '').trim();
+    if (!sourceCol) {
+      if (field.isRequired) {
+        errors.push(`Required CMS field "${field.displayName}" (${field.slug}) must be mapped to a CSV column.`);
+      }
+      continue;
+    }
+
+    if (!headerSet.has(sourceCol)) {
+      errors.push(`Mapped column "${sourceCol}" for field "${field.displayName}" does not exist in CSV headers.`);
+      continue;
+    }
+
+    if (usedSources.has(sourceCol)) {
+      const otherField = usedSources.get(sourceCol);
+      errors.push(
+        `CSV column "${sourceCol}" is mapped to both "${otherField}" and "${field.displayName}". Enforce one source column per mapped field.`
+      );
+    } else {
+      usedSources.set(sourceCol, field.displayName);
+    }
+  }
+
+  return errors;
+}
+
+export function computeSchemaHash(schema) {
+  const canonical = JSON.stringify({
+    id: schema.id,
+    schemaVersion: schema.schemaVersion,
+    fields: schema.fields.map((f) => ({ slug: f.slug, type: f.type, isRequired: f.isRequired }))
+  });
+  return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 16);
+}
+
+export function computeCsvHash(parsedCsv) {
+  return crypto.createHash('sha256').update(JSON.stringify(parsedCsv)).digest('hex').slice(0, 16);
+}
+
+export class PlanStore {
+  constructor(ttlMs = DEFAULT_PLAN_TTL_MS) {
+    this.ttlMs = ttlMs;
+    this.plans = new Map();
+  }
+
+  save(plan) {
+    this.plans.set(plan.planId, plan);
+    return plan;
+  }
+
+  get(planId) {
+    const plan = this.plans.get(planId);
+    if (!plan) return null;
+    if (Date.now() > new Date(plan.expiresAt).getTime()) {
+      plan.expired = true;
+    }
+    return plan;
+  }
+
+  invalidate(planId) {
+    const plan = this.plans.get(planId);
+    if (plan) {
+      plan.invalidated = true;
+      plan.csvPayloadCleared = true;
+    }
+  }
+
+  cleanupExpired() {
+    const now = Date.now();
+    for (const [id, plan] of this.plans.entries()) {
+      if (now > new Date(plan.expiresAt).getTime()) {
+        this.plans.delete(id);
+      }
+    }
+  }
+}
+
+function hasPendingStagedChanges(stagedItem, liveItem) {
+  if (!stagedItem || !liveItem) return false;
+  if (stagedItem.isDraft) return true;
+  if (stagedItem.lastUpdated !== liveItem.lastUpdated) return true;
+  return JSON.stringify(stagedItem.fieldData) !== JSON.stringify(liveItem.fieldData);
+}
+
+/**
+ * Build an authoritative server-side dry-run preview and execution plan.
+ */
+export async function buildImportPlan({
+  cmsClient,
+  collectionId,
+  locale,
+  parsedCsv,
+  mapping,
+  actor,
+  ttlMs = DEFAULT_PLAN_TTL_MS
+}) {
+  const schema = await cmsClient.getCollectionSchema(collectionId);
+  const mappingErrors = validateMapping(mapping, schema.fields, parsedCsv.headers);
+  if (mappingErrors.length > 0) {
+    const err = new Error(mappingErrors.join(' '));
+    err.code = 'INVALID_MAPPING';
+    err.details = mappingErrors;
+    throw err;
+  }
+
+  const [stagedItems, liveItems] = await Promise.all([
+    cmsClient.listStagedItems(collectionId, locale),
+    cmsClient.listLiveItems(collectionId, locale)
+  ]);
+
+  // Index reference collections (e.g., Resource Categories) using live non-archived items
+  const referenceIndexes = new Map();
+  for (const field of schema.fields) {
+    if (field.type === 'Reference' && field.validations?.collectionId) {
+      const refCollectionId = field.validations.collectionId;
+      const refLiveItems = await cmsClient.listLiveItems(refCollectionId, locale);
+      const bySlug = new Map();
+      const byId = new Map();
+      const ambiguousSlugs = new Set();
+
+      for (const item of refLiveItems) {
+        if (item.isArchived) continue;
+        byId.set(item.id, item);
+        const normSlug = String(item.fieldData?.slug || '').trim().toLowerCase();
+        if (!normSlug) continue;
+        if (bySlug.has(normSlug)) {
+          ambiguousSlugs.add(normSlug);
+        } else {
+          bySlug.set(normSlug, item);
+        }
+      }
+      referenceIndexes.set(field.slug, { refCollectionId, bySlug, byId, ambiguousSlugs });
+    }
+  }
+
+  // Index staged & live items in target collection
+  const stagedBySlug = new Map();
+  const stagedById = new Map();
+  const ambiguousStagedSlugs = new Set();
+
+  for (const item of stagedItems) {
+    stagedById.set(item.id, item);
+    const normSlug = String(item.fieldData?.slug || '').trim().toLowerCase();
+    if (!normSlug) continue;
+    if (stagedBySlug.has(normSlug)) {
+      ambiguousStagedSlugs.add(normSlug);
+    } else {
+      stagedBySlug.set(normSlug, item);
+    }
+  }
+
+  const liveBySlug = new Map();
+  const liveById = new Map();
+  for (const item of liveItems) {
+    liveById.set(item.id, item);
+    const normSlug = String(item.fieldData?.slug || '').trim().toLowerCase();
+    if (normSlug) {
+      liveBySlug.set(normSlug, item);
+    }
+  }
+
+  // First pass: normalize input slugs & detect duplicates in CSV
+  const slugCounts = new Map();
+  const normalizedRows = parsedCsv.rows.map((row) => {
+    const rawSlug = mapping.slug ? row.values[mapping.slug] ?? '' : '';
+    const normSlug = String(rawSlug).trim().toLowerCase();
+    if (normSlug) {
+      slugCounts.set(normSlug, (slugCounts.get(normSlug) || 0) + 1);
+    }
+    return { rowNumber: row.rowNumber, raw: row.values, normSlug };
+  });
+
+  const plannedRows = [];
+  const counts = { create: 0, update: 0, unchanged: 0, conflict: 0, total: normalizedRows.length };
+  const expectedTargetSnapshots = {};
+  const expectedRefSnapshots = {};
+  const expectedStagedSlugs = Array.from(stagedBySlug.keys());
+  const expectedLiveSlugs = Array.from(liveBySlug.keys());
+
+  for (const entry of normalizedRows) {
+    const issues = [];
+    const slug = entry.normSlug;
+
+    // 1. Validate slug
+    if (!slug) {
+      issues.push('Required field "Slug" is blank.');
+    } else {
+      if (!SLUG_REGEX.test(slug)) {
+        issues.push(`Slug "${slug}" must be lowercase hyphenated (a-z, 0-9, and hyphens only).`);
+      }
+      if (RESERVED_SLUGS.has(slug)) {
+        issues.push(`Slug "${slug}" is a reserved system slug.`);
+      }
+      if ((slugCounts.get(slug) || 0) > 1) {
+        issues.push(`Duplicate input slug "${slug}" appears ${slugCounts.get(slug)} times in this CSV.`);
+      }
+    }
+
+    // 2. Validate & resolve other mapped fields
+    const resolvedFieldData = {};
+    const displayValues = {};
+    let categoryDisplay = null;
+
+    for (const field of schema.fields) {
+      if (field.slug === 'slug') {
+        resolvedFieldData.slug = slug;
+        displayValues.slug = slug;
+        continue;
+      }
+
+      const sourceCol = mapping[field.slug];
+      if (!sourceCol) continue; // unmapped field
+
+      const rawVal = entry.raw[sourceCol] ?? '';
+      const trimmedVal = String(rawVal).trim();
+
+      if (field.type === 'Reference') {
+        const refSlug = trimmedVal.toLowerCase();
+        if (!refSlug) {
+          if (field.isRequired) {
+            issues.push(`Required reference field "${field.displayName}" is blank.`);
+          }
+          continue;
+        }
+        const refIdx = referenceIndexes.get(field.slug);
+        if (!refIdx) {
+          issues.push(`Reference index unavailable for "${field.displayName}".`);
+          continue;
+        }
+        if (refIdx.ambiguousSlugs.has(refSlug)) {
+          issues.push(`Reference "${refSlug}" in "${field.displayName}" is ambiguous (multiple live items share this slug).`);
+          continue;
+        }
+        const refItem = refIdx.bySlug.get(refSlug);
+        if (!refItem) {
+          issues.push(`Referenced ${field.displayName} "${refSlug}" was not found in published non-archived items.`);
+          continue;
+        }
+        resolvedFieldData[field.slug] = refItem.id;
+        const refName = refItem.fieldData?.name || refSlug;
+        const formatted = `${refName} (${refSlug})`;
+        displayValues[field.slug] = formatted;
+        if (field.slug === 'category') {
+          categoryDisplay = { id: refItem.id, name: refName, slug: refSlug, label: formatted };
+        }
+        expectedRefSnapshots[refSlug] = refItem.id;
+      } else {
+        if (!trimmedVal && field.isRequired) {
+          issues.push(`Required field "${field.displayName}" is blank.`);
+        }
+        resolvedFieldData[field.slug] = trimmedVal;
+        displayValues[field.slug] = trimmedVal;
+      }
+    }
+
+    // 3. Check target existence & collision rules
+    const stagedMatch = slug ? stagedBySlug.get(slug) : null;
+    const liveMatch = slug ? liveBySlug.get(slug) : null;
+
+    if (slug && ambiguousStagedSlugs.has(slug)) {
+      issues.push(`Multiple staged items in CMS share slug "${slug}".`);
+    }
+
+    // Live slug reserved by a pending staged edit on another slug
+    if (!stagedMatch && liveMatch) {
+      const stagedCounterpart = stagedById.get(liveMatch.id);
+      const currentStagedSlug = String(stagedCounterpart?.fieldData?.slug || '').trim().toLowerCase();
+      issues.push(
+        `Slug "${slug}" is reserved by a live item with a pending staged slug edit (currently staged as "${currentStagedSlug}").`
+      );
+    }
+
+    if (stagedMatch) {
+      if (stagedMatch.isArchived) {
+        issues.push(`Target item for slug "${slug}" is archived in Webflow CMS.`);
+      }
+    }
+
+    // 4. Determine classification & field diffs
+    let classification;
+    let targetItemId = null;
+    const changedFields = [];
+    const patchFieldData = {};
+
+    if (!stagedMatch && issues.length === 0) {
+      classification = 'Create';
+      counts.create++;
+      for (const field of schema.fields) {
+        if (!(field.slug in resolvedFieldData)) continue;
+        const val = resolvedFieldData[field.slug];
+        // On creates, blank optional summary leaves the field empty
+        patchFieldData[field.slug] = val;
+        if (val !== '') {
+          changedFields.push({
+            fieldSlug: field.slug,
+            displayName: field.displayName,
+            before: null,
+            after: displayValues[field.slug] ?? val
+          });
+        }
+      }
+    } else if (stagedMatch) {
+      targetItemId = stagedMatch.id;
+      expectedTargetSnapshots[stagedMatch.id] = {
+        lastUpdated: stagedMatch.lastUpdated,
+        isArchived: stagedMatch.isArchived,
+        isDraft: stagedMatch.isDraft,
+        fieldData: structuredClone(stagedMatch.fieldData)
+      };
+
+      for (const field of schema.fields) {
+        if (!(field.slug in resolvedFieldData)) continue;
+        const nextRaw = resolvedFieldData[field.slug];
+        const prevRaw = stagedMatch.fieldData?.[field.slug] ?? '';
+
+        // On updates, a blank optional summary preserves the staged value
+        if (!field.isRequired && nextRaw === '') {
+          continue;
+        }
+
+        if (String(nextRaw) !== String(prevRaw)) {
+          patchFieldData[field.slug] = nextRaw;
+          let beforeDisplay = String(prevRaw);
+          if (field.type === 'Reference') {
+            const refIdx = referenceIndexes.get(field.slug);
+            const prevRef = refIdx?.byId.get(prevRaw);
+            if (prevRef) {
+              beforeDisplay = `${prevRef.fieldData?.name || prevRaw} (${prevRef.fieldData?.slug || ''})`;
+            }
+          }
+          changedFields.push({
+            fieldSlug: field.slug,
+            displayName: field.displayName,
+            before: beforeDisplay,
+            after: displayValues[field.slug] ?? nextRaw
+          });
+        }
+      }
+
+      const liveCounterpart = liveById.get(stagedMatch.id);
+      if (changedFields.length > 0 && liveCounterpart && hasPendingStagedChanges(stagedMatch, liveCounterpart)) {
+        issues.push(
+          `Live item "${slug}" has existing staged draft changes that this import would overwrite.`
+        );
+      }
+
+      if (issues.length > 0) {
+        classification = 'Conflict';
+        counts.conflict++;
+      } else if (changedFields.length === 0) {
+        classification = 'Unchanged';
+        counts.unchanged++;
+      } else {
+        classification = 'Update';
+        counts.update++;
+      }
+    } else {
+      classification = 'Conflict';
+      counts.conflict++;
+    }
+
+    plannedRows.push({
+      rowNumber: entry.rowNumber,
+      slug,
+      name: resolvedFieldData.name || entry.raw[mapping.name] || '',
+      classification,
+      targetItemId,
+      categoryDisplay,
+      changedFields,
+      patchFieldData,
+      issues
+    });
+  }
+
+  const now = Date.now();
+  const planId = `plan_${crypto.randomBytes(8).toString('hex')}`;
+  const actionableCount = counts.create + counts.update;
+
+  const plan = {
+    planId,
+    actor,
+    collectionId,
+    collectionName: schema.displayName,
+    collectionSlug: schema.slug,
+    locale,
+    schemaHash: computeSchemaHash(schema),
+    csvHash: computeCsvHash(parsedCsv),
+    mapping: { ...mapping },
+    createdAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + ttlMs).toISOString(),
+    invalidated: false,
+    expired: false,
+    canImport: counts.conflict === 0 && actionableCount > 0,
+    counts,
+    rows: plannedRows,
+    expectedTargetSnapshots,
+    expectedRefSnapshots,
+    expectedStagedSlugs,
+    expectedLiveSlugs
+  };
+
+  return plan;
+}

@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CMS Content Import Studio — Webflow</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#studio-main">Skip to main content</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <h1 class="brand-title">CMS Content Import Studio</h1>
+      <div class="topbar-meta">
+        <span id="mode-badge" class="meta-text">Webflow sandbox</span>
+        <button id="btn-toggle-sandbox" type="button" class="btn btn-ghost btn-sm" hidden>
+          Inspect CMS
+        </button>
+        <button id="btn-reset-sandbox" type="button" class="btn btn-ghost btn-sm" hidden>
+          Reset
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="studio-main" class="container">
+    <div id="aria-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- Main Studio Card (matches Figma frame) -->
+    <div class="studio-shell">
+      <!-- Pill Stepper inside card -->
+      <nav aria-label="Import workflow steps" class="stepper">
+        <ol class="stepper-list">
+          <li class="step-item" data-step="upload">Upload</li>
+          <li class="step-item" data-step="map">Map fields</li>
+          <li class="step-item" data-step="preview">Preview</li>
+          <li class="step-item" data-step="results">Import</li>
+        </ol>
+      </nav>
+
+      <!-- Global Alert Banner -->
+      <div id="global-alert" class="alert" role="alert" hidden>
+        <div class="alert-content">
+          <strong id="global-alert-title"></strong>
+          <p id="global-alert-message"></p>
+        </div>
+        <button id="global-alert-action" type="button" class="btn btn-sm btn-secondary" hidden></button>
+      </div>
+
+      <!-- STEP 1: UPLOAD -->
+      <section id="panel-upload" aria-labelledby="heading-upload">
+        <div class="section-head">
+          <h2 id="heading-upload" class="page-title">Upload a CSV</h2>
+          <p class="muted">Choose the target collection and add a UTF-8 CSV.</p>
+        </div>
+
+        <div class="form-group">
+          <label for="select-collection">Target collection</label>
+          <select id="select-collection" class="input"></select>
+          <p id="locale-helper" class="helper-text">Primary locale · Sandbox</p>
+        </div>
+
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop your CSV here. Press Enter or Space to browse.">
+          <input id="file-input" type="file" accept=".csv,text/csv" class="sr-only" />
+          <div class="dropzone-body">
+            <p class="dropzone-title">Drop your CSV here</p>
+            <p class="muted text-sm">UTF-8 CSV · Up to 2 MB and 1,000 records</p>
+            <div class="dropzone-actions">
+              <button id="btn-use-sample" type="button" class="btn btn-secondary btn-sm">Use sample CSV</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="demo-fixtures">
+          <button id="btn-preview-upload-error" type="button" class="btn btn-secondary btn-sm">
+            Preview upload error
+          </button>
+          <button id="btn-load-corrected" type="button" class="btn btn-ghost btn-sm">
+            Load corrected CSV
+          </button>
+        </div>
+      </section>
+
+      <!-- STEP 2: MAP FIELDS -->
+      <section id="panel-map" aria-labelledby="heading-map" hidden>
+        <div class="card-header">
+          <div>
+            <h2 id="heading-map" class="page-title">Map fields</h2>
+            <p id="map-file-summary" class="muted"></p>
+          </div>
+          <button id="btn-change-file" type="button" class="btn btn-secondary btn-sm">Replace CSV</button>
+        </div>
+
+        <div class="mapping-layout">
+          <div>
+            <h3 class="section-subtitle">Field mapping</h3>
+            <p class="muted text-sm">One source column per CMS field. Required fields must be mapped.</p>
+            <div id="mapping-rows" class="mapping-list"></div>
+          </div>
+
+          <div>
+            <h3 class="section-subtitle">CSV sample (first 5 rows)</h3>
+            <div class="table-wrap">
+              <table id="sample-table" class="data-table compact"></table>
+            </div>
+          </div>
+        </div>
+
+        <div class="action-bar">
+          <button id="btn-generate-preview" type="button" class="btn btn-primary">
+            Generate preview
+          </button>
+        </div>
+      </section>
+
+      <!-- STEP 3: PREVIEW -->
+      <section id="panel-preview" aria-labelledby="heading-preview" hidden>
+        <div class="section-head">
+          <h2 id="heading-preview" class="page-title">Review import preview</h2>
+          <p id="preview-subtitle" class="muted"></p>
+        </div>
+
+        <!-- 4 Stat Cards (clickable filters) -->
+        <div class="stat-grid" role="group" aria-label="Filter preview rows by classification">
+          <button type="button" class="stat-card" data-filter="Create">
+            <span class="stat-num" id="count-create">0</span>
+            <span class="stat-lbl">Create</span>
+          </button>
+          <button type="button" class="stat-card" data-filter="Update">
+            <span class="stat-num" id="count-update">0</span>
+            <span class="stat-lbl">Update</span>
+          </button>
+          <button type="button" class="stat-card" data-filter="Unchanged">
+            <span class="stat-num" id="count-unchanged">0</span>
+            <span class="stat-lbl">Unchanged</span>
+          </button>
+          <button type="button" class="stat-card" data-filter="Conflict">
+            <span class="stat-num" id="count-conflict">0</span>
+            <span class="stat-lbl">Conflict</span>
+          </button>
+        </div>
+
+        <!-- File Summary Card -->
+        <div class="file-summary-card">
+          <div>
+            <strong id="preview-filename"></strong>
+            <div id="preview-file-meta" class="muted text-sm"></div>
+          </div>
+          <button id="btn-show-all-filter" type="button" class="btn btn-ghost btn-sm" hidden>Show all</button>
+        </div>
+
+        <div id="preview-status-banner" class="status-banner" hidden></div>
+
+        <!-- Card-based Row List (matching Figma Screen 5) -->
+        <div id="preview-row-list" class="row-card-list"></div>
+
+        <div class="action-bar">
+          <button id="btn-back-to-map" type="button" class="btn btn-secondary">Back to mapping</button>
+          <button id="btn-commit-import" type="button" class="btn btn-primary" disabled>Import drafts</button>
+          <button id="btn-preview-stale" type="button" class="btn btn-secondary">Preview stale state</button>
+        </div>
+      </section>
+
+      <!-- STALE PREVIEW RECOVERY STATE (matching Figma Screen 3) -->
+      <section id="panel-stale" aria-labelledby="heading-stale" hidden>
+        <div class="section-head">
+          <h2 id="heading-stale" class="page-title">Refresh the preview</h2>
+          <p id="stale-subtitle" class="muted">The collection changed after this preview was generated.</p>
+        </div>
+
+        <div class="alert">
+          <div class="alert-content">
+            <strong id="stale-alert-title">Preview expired</strong>
+            <p id="stale-alert-message">Review the refreshed plan to confirm that the destination values still match your intended changes.</p>
+          </div>
+        </div>
+
+        <div class="action-bar">
+          <button id="btn-regenerate-preview" type="button" class="btn btn-primary">
+            Regenerate preview
+          </button>
+        </div>
+      </section>
+
+      <!-- STEP 4: IMPORT RESULTS (matching Figma Screen 4) -->
+      <section id="panel-results" aria-labelledby="heading-results" hidden>
+        <div class="section-head">
+          <h2 id="heading-results" class="page-title">Import completed</h2>
+          <p id="results-meta" class="muted"></p>
+        </div>
+
+        <div id="results-banner" class="info-banner" hidden>
+          <strong id="results-banner-title"></strong>
+          <p id="results-banner-sub"></p>
+        </div>
+
+        <!-- Card-based Result List -->
+        <div id="results-row-list" class="row-card-list"></div>
+
+        <div class="action-bar">
+          <button id="btn-review-remaining" type="button" class="btn btn-primary" hidden>
+            Review remaining rows
+          </button>
+          <a id="link-webflow-cms" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+            Open Webflow CMS ↗
+          </a>
+          <button id="btn-new-import" type="button" class="btn btn-secondary">
+            Start over
+          </button>
+        </div>
+      </section>
+
+      <!-- SANDBOX INSPECTOR -->
+      <section id="panel-sandbox" class="sandbox-panel" aria-labelledby="heading-sandbox" hidden>
+        <div class="card-header">
+          <div>
+            <h3 id="heading-sandbox" class="section-subtitle">Sandbox CMS State (Staged vs. Live)</h3>
+            <p class="muted text-sm">Verify that staged draft updates do not alter published live content.</p>
+          </div>
+          <button id="btn-close-sandbox" type="button" class="btn btn-ghost btn-sm">Close</button>
+        </div>
+        <div class="sandbox-grid">
+          <div>
+            <h4 class="section-subtitle">Staged Resources</h4>
+            <pre id="sandbox-staged-json" class="code-box"></pre>
+          </div>
+          <div>
+            <h4 class="section-subtitle">Live Resources</h4>
+            <pre id="sandbox-live-json" class="code-box"></pre>
+          </div>
+        </div>
+      </section>
+
+      <footer class="studio-footer">
+        <span>Portfolio demo · Fictional content</span>
+      </footer>
+    </div>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
