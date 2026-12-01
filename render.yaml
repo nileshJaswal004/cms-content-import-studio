@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: cms-content-import-studio
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/studio/config
+    envVars:
+      - key: WEBFLOW_API_TOKEN
+        sync: false
+      - key: WEBFLOW_SITE_ID
+        sync: false
+      - key: ALLOWED_COLLECTION_IDS
+        sync: false
