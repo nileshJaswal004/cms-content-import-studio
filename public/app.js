@@ -24,6 +24,7 @@ const els = {
   selectSite: document.getElementById('select-site'),
   modeBadge: document.getElementById('mode-badge'),
   btnConnectWebflow: document.getElementById('btn-connect-webflow'),
+  btnUseToken: document.getElementById('btn-use-token'),
   btnDisconnectWebflow: document.getElementById('btn-disconnect-webflow'),
   globalAlert: document.getElementById('global-alert'),
   globalAlertTitle: document.getElementById('global-alert-title'),
@@ -36,6 +37,7 @@ const els = {
   btnBrowseFile: document.getElementById('btn-browse-file'),
   panelDisconnected: document.getElementById('panel-disconnected'),
   btnConnectCta: document.getElementById('btn-connect-cta'),
+  btnUseTokenCta: document.getElementById('btn-use-token-cta'),
   panelUpload: document.getElementById('panel-upload'),
   panelMap: document.getElementById('panel-map'),
   panelPreview: document.getElementById('panel-preview'),
@@ -692,18 +694,24 @@ function closeConnectModal() {
   els.connectError.hidden = true;
 }
 
-function handleConnectClick() {
-  if (state.config?.oauthConfigured) {
-    window.location.href = '/api/studio/auth/webflow';
-    return;
-  }
+function openTokenModal() {
   els.connectError.hidden = true;
   els.modalConnect.hidden = false;
   els.inputWebflowToken.focus();
 }
 
+function handleConnectClick() {
+  if (state.config?.oauthConfigured) {
+    window.location.href = '/api/studio/auth/webflow';
+    return;
+  }
+  openTokenModal();
+}
+
 els.btnConnectWebflow.addEventListener('click', handleConnectClick);
 els.btnConnectCta.addEventListener('click', handleConnectClick);
+els.btnUseToken.addEventListener('click', openTokenModal);
+els.btnUseTokenCta.addEventListener('click', openTokenModal);
 
 els.btnCloseConnect.addEventListener('click', closeConnectModal);
 

@@ -17,6 +17,7 @@
         <select id="select-site" class="input input-compact" aria-label="Active Webflow site" hidden></select>
         <span id="mode-badge" class="meta-text">Loading…</span>
         <button id="btn-connect-webflow" type="button" class="btn btn-secondary btn-sm">Connect Webflow</button>
+        <button id="btn-use-token" type="button" class="btn btn-ghost btn-sm">Use API Token</button>
         <button id="btn-disconnect-webflow" type="button" class="btn btn-ghost btn-sm" hidden>Disconnect</button>
       </div>
     </div>
@@ -55,8 +56,9 @@
         <div class="empty-connect-box">
           <p class="dropzone-title">No Webflow account connected</p>
           <p class="muted text-sm">Connect via Webflow OAuth or a Site API token. Credentials stay in an encrypted HttpOnly session cookie.</p>
-          <div class="dropzone-actions">
+          <div class="dropzone-actions" style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
             <button id="btn-connect-cta" type="button" class="btn btn-primary">Connect Webflow</button>
+            <button id="btn-use-token-cta" type="button" class="btn btn-secondary">Use API Token</button>
           </div>
         </div>
       </section>
