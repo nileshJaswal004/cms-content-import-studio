@@ -50,6 +50,7 @@ const els = {
   previewFileMeta: document.getElementById('preview-file-meta'),
   btnShowAllFilter: document.getElementById('btn-show-all-filter'),
   previewStatusBanner: document.getElementById('preview-status-banner'),
+  previewScrollBox: document.getElementById('preview-scroll-box'),
   previewRowList: document.getElementById('preview-row-list'),
   previewLoadMoreWrap: document.getElementById('preview-load-more-wrap'),
   previewShowingCount: document.getElementById('preview-showing-count'),
@@ -64,6 +65,7 @@ const els = {
   resultsBanner: document.getElementById('results-banner'),
   resultsBannerTitle: document.getElementById('results-banner-title'),
   resultsBannerSub: document.getElementById('results-banner-sub'),
+  resultsScrollBox: document.getElementById('results-scroll-box'),
   resultsRowList: document.getElementById('results-row-list'),
   resultsLoadMoreWrap: document.getElementById('results-load-more-wrap'),
   resultsShowingCount: document.getElementById('results-showing-count'),
@@ -599,21 +601,21 @@ els.btnPreviewLoadMore.addEventListener('click', appendPreviewPage);
 els.btnResultsLoadMore.addEventListener('click', appendResultsPage);
 
 if ('IntersectionObserver' in window) {
-  const observer = new IntersectionObserver(
+  const previewObserver = new IntersectionObserver(
     (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        if (entry.target === els.previewLoadMoreWrap && !els.panelPreview.hidden) {
-          appendPreviewPage();
-        } else if (entry.target === els.resultsLoadMoreWrap && !els.panelResults.hidden) {
-          appendResultsPage();
-        }
-      }
+      if (entries[0]?.isIntersecting && !els.panelPreview.hidden) appendPreviewPage();
     },
-    { rootMargin: '200px' }
+    { root: els.previewScrollBox, rootMargin: '120px' }
   );
-  observer.observe(els.previewLoadMoreWrap);
-  observer.observe(els.resultsLoadMoreWrap);
+  previewObserver.observe(els.previewLoadMoreWrap);
+
+  const resultsObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries[0]?.isIntersecting && !els.panelResults.hidden) appendResultsPage();
+    },
+    { root: els.resultsScrollBox, rootMargin: '120px' }
+  );
+  resultsObserver.observe(els.resultsLoadMoreWrap);
 }
 
 init();

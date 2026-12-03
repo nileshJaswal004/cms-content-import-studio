@@ -379,6 +379,12 @@ body {
   gap: 12px;
 }
 
+.row-list-scroll {
+  max-height: 460px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
 .row-card-list {
   display: flex;
   flex-direction: column;
