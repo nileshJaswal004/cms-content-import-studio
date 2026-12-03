@@ -35,12 +35,14 @@ export function createStudioApp(options = {}) {
       ? new WebflowCmsClient({ token: webflowToken, siteId: webflowSiteId })
       : new SandboxCmsClient());
 
-  const allowedCollections = new Set(
-    options.allowedCollections ||
-      (process.env.ALLOWED_COLLECTION_IDS
-        ? process.env.ALLOWED_COLLECTION_IDS.split(',').map((s) => s.trim()).filter(Boolean)
-        : ['col_resources'])
-  );
+  const envAllowlist = (process.env.ALLOWED_COLLECTION_IDS || '').trim();
+  const allowedCollections = options.allowedCollections
+    ? new Set(options.allowedCollections)
+    : envAllowlist && envAllowlist !== '*'
+    ? new Set(envAllowlist.split(',').map((s) => s.trim()).filter(Boolean))
+    : mode === 'webflow'
+    ? null
+    : new Set(['col_resources']);
 
   const defaultLocale =
     options.defaultLocale || process.env.WEBFLOW_LOCALE_ID || (mode === 'webflow' ? 'primary' : 'en');
@@ -62,7 +64,13 @@ export function createStudioApp(options = {}) {
   }
 
   function assertAllowedCollection(collectionId) {
-    if (!allowedCollections.has(collectionId)) {
+    if (!collectionId) {
+      const err = new Error('Target collectionId is required.');
+      err.status = 400;
+      err.code = 'COLLECTION_REQUIRED';
+      throw err;
+    }
+    if (allowedCollections && !allowedCollections.has(collectionId)) {
       const err = new Error(`Collection "${collectionId}" is not in the configured write allowlist.`);
       err.status = 403;
       err.code = 'COLLECTION_NOT_ALLOWED';
@@ -150,7 +158,7 @@ export function createStudioApp(options = {}) {
 
         if (pathname === '/api/studio/config' && req.method === 'GET') {
           const allCols = await cmsClient.listCollections();
-          const collections = allCols.filter((c) => allowedCollections.has(c.id));
+          const collections = allowedCollections ? allCols.filter((c) => allowedCollections.has(c.id)) : allCols;
           sendJson(res, 200, {
             mode,
             actor,
@@ -178,7 +186,7 @@ export function createStudioApp(options = {}) {
 
         if (pathname === '/api/studio/parse' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          const collectionId = body.collectionId || Array.from(allowedCollections)[0];
+          const collectionId = body.collectionId || (allowedCollections ? Array.from(allowedCollections)[0] : null);
           assertAllowedCollection(collectionId);
           const csvBuffer = Buffer.from(body.csvText || '', 'utf8');
           const parsed = parseCsv(csvBuffer, { maxBytes, maxRows });
@@ -198,7 +206,7 @@ export function createStudioApp(options = {}) {
 
         if (pathname === '/api/studio/preview' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          const collectionId = body.collectionId || Array.from(allowedCollections)[0];
+          const collectionId = body.collectionId || (allowedCollections ? Array.from(allowedCollections)[0] : null);
           const locale = body.locale || defaultLocale;
           assertAllowedCollection(collectionId);
 
