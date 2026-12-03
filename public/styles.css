@@ -403,6 +403,14 @@ body {
 .diff-after { font-weight: 600; color: var(--text); }
 .issue-list { margin: 6px 0 0; padding-left: 16px; font-size: 13px; color: var(--conflict-fg); }
 
+.load-more-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 2px 0;
+}
+
 /* Sandbox & Footer */
 .sandbox-panel {
   border-top: 1px solid var(--border);

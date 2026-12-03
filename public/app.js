@@ -1,3 +1,5 @@
+const PAGE_SIZE = 25;
+
 const state = {
   config: null,
   collectionId: null,
@@ -10,7 +12,11 @@ const state = {
   mapping: {},
   plan: null,
   filter: 'All',
-  job: null
+  previewVisibleRows: [],
+  previewRenderedCount: 0,
+  job: null,
+  resultsLedger: [],
+  resultsRenderedCount: 0
 };
 
 const els = {
@@ -45,6 +51,9 @@ const els = {
   btnShowAllFilter: document.getElementById('btn-show-all-filter'),
   previewStatusBanner: document.getElementById('preview-status-banner'),
   previewRowList: document.getElementById('preview-row-list'),
+  previewLoadMoreWrap: document.getElementById('preview-load-more-wrap'),
+  previewShowingCount: document.getElementById('preview-showing-count'),
+  btnPreviewLoadMore: document.getElementById('btn-preview-load-more'),
   btnBackToMap: document.getElementById('btn-back-to-map'),
   btnCommitImport: document.getElementById('btn-commit-import'),
   staleAlertTitle: document.getElementById('stale-alert-title'),
@@ -56,6 +65,9 @@ const els = {
   resultsBannerTitle: document.getElementById('results-banner-title'),
   resultsBannerSub: document.getElementById('results-banner-sub'),
   resultsRowList: document.getElementById('results-row-list'),
+  resultsLoadMoreWrap: document.getElementById('results-load-more-wrap'),
+  resultsShowingCount: document.getElementById('results-showing-count'),
+  btnResultsLoadMore: document.getElementById('btn-results-load-more'),
   linkWebflowCms: document.getElementById('link-webflow-cms'),
   btnReviewRemaining: document.getElementById('btn-review-remaining'),
   btnNewImport: document.getElementById('btn-new-import')
@@ -303,42 +315,64 @@ function renderPreviewStep() {
     els.btnCommitImport.disabled = false;
   }
 
-  const visibleRows =
+  state.previewVisibleRows =
     state.filter === 'All' ? plan.rows : plan.rows.filter((r) => r.classification === state.filter);
+  state.previewRenderedCount = 0;
+  els.previewRowList.innerHTML = '';
+  appendPreviewPage();
+}
 
-  els.previewRowList.innerHTML = visibleRows
-    .map((r) => {
-      const badgeClass = `badge-${r.classification.toLowerCase()}`;
-      const titleText = escapeHtml(r.name || r.slug || `Record ${r.rowNumber}`);
-      const catLine = r.categoryDisplay ? `<p class="row-card-detail">Category: ${escapeHtml(r.categoryDisplay.name)}</p>` : '';
-      const diffsHtml =
-        r.changedFields.length > 0 && r.classification === 'Update'
-          ? r.changedFields
-              .map(
-                (d) =>
-                  `<p class="row-card-detail">${escapeHtml(d.displayName)}: ${
-                    d.before !== null ? `<span class="diff-before">${escapeHtml(d.before)}</span>` : ''
-                  }<span class="diff-after">${escapeHtml(d.after)}</span></p>`
-              )
-              .join('')
-          : '';
-      const issuesHtml =
-        r.issues.length > 0
-          ? `<ul class="issue-list">${r.issues.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul>`
-          : '';
+function renderPreviewRowCard(r) {
+  const badgeClass = `badge-${r.classification.toLowerCase()}`;
+  const titleText = escapeHtml(r.name || r.slug || `Record ${r.rowNumber}`);
+  const catLine = r.categoryDisplay ? `<p class="row-card-detail">Category: ${escapeHtml(r.categoryDisplay.name)}</p>` : '';
+  const diffsHtml =
+    r.changedFields.length > 0 && r.classification === 'Update'
+      ? r.changedFields
+          .map(
+            (d) =>
+              `<p class="row-card-detail">${escapeHtml(d.displayName)}: ${
+                d.before !== null ? `<span class="diff-before">${escapeHtml(d.before)}</span>` : ''
+              }<span class="diff-after">${escapeHtml(d.after)}</span></p>`
+          )
+          .join('')
+      : '';
+  const issuesHtml =
+    r.issues.length > 0
+      ? `<ul class="issue-list">${r.issues.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul>`
+      : '';
 
-      return `<div class="row-card">
-        <div class="row-card-main">
-          <p class="row-card-title">${r.rowNumber}. ${titleText}</p>
-          <p class="row-card-slug">${escapeHtml(r.slug || '(blank)')}</p>
-          ${catLine}
-          ${diffsHtml}
-          ${issuesHtml}
-        </div>
-        <span class="badge ${badgeClass}">${escapeHtml(r.classification)}</span>
-      </div>`;
-    })
-    .join('');
+  return `<div class="row-card">
+    <div class="row-card-main">
+      <p class="row-card-title">${r.rowNumber}. ${titleText}</p>
+      <p class="row-card-slug">${escapeHtml(r.slug || '(blank)')}</p>
+      ${catLine}
+      ${diffsHtml}
+      ${issuesHtml}
+    </div>
+    <span class="badge ${badgeClass}">${escapeHtml(r.classification)}</span>
+  </div>`;
+}
+
+function appendPreviewPage() {
+  const total = state.previewVisibleRows.length;
+  if (state.previewRenderedCount >= total) {
+    els.previewLoadMoreWrap.hidden = true;
+    return;
+  }
+  const nextEnd = Math.min(state.previewRenderedCount + PAGE_SIZE, total);
+  const slice = state.previewVisibleRows.slice(state.previewRenderedCount, nextEnd);
+  els.previewRowList.insertAdjacentHTML('beforeend', slice.map(renderPreviewRowCard).join(''));
+  state.previewRenderedCount = nextEnd;
+
+  const remaining = total - nextEnd;
+  if (remaining > 0) {
+    els.previewLoadMoreWrap.hidden = false;
+    els.previewShowingCount.textContent = `Showing ${nextEnd} of ${total} records`;
+    els.btnPreviewLoadMore.textContent = `Load ${Math.min(PAGE_SIZE, remaining)} more`;
+  } else {
+    els.previewLoadMoreWrap.hidden = true;
+  }
 }
 
 function showStalePreviewState(title = 'Preview expired', message = 'Review the refreshed plan to confirm that the destination values still match your intended changes.') {
@@ -417,9 +451,23 @@ function renderResultsStep() {
   els.linkWebflowCms.hidden = isPartial;
   els.btnReviewRemaining.hidden = !isPartial;
 
-  const rowByNum = new Map((state.plan?.rows || []).map((r) => [r.rowNumber, r]));
+  state.resultsLedger = job.ledger;
+  state.resultsRenderedCount = 0;
+  els.resultsRowList.innerHTML = '';
+  appendResultsPage();
+}
 
-  els.resultsRowList.innerHTML = job.ledger
+function appendResultsPage() {
+  const total = state.resultsLedger.length;
+  if (state.resultsRenderedCount >= total) {
+    els.resultsLoadMoreWrap.hidden = true;
+    return;
+  }
+  const rowByNum = new Map((state.plan?.rows || []).map((r) => [r.rowNumber, r]));
+  const nextEnd = Math.min(state.resultsRenderedCount + PAGE_SIZE, total);
+  const slice = state.resultsLedger.slice(state.resultsRenderedCount, nextEnd);
+
+  const html = slice
     .map((entry) => {
       const planRow = rowByNum.get(entry.rowNumber);
       const titleText = escapeHtml(planRow?.name || entry.slug || `Record ${entry.rowNumber}`);
@@ -452,6 +500,18 @@ function renderResultsStep() {
       </div>`;
     })
     .join('');
+
+  els.resultsRowList.insertAdjacentHTML('beforeend', html);
+  state.resultsRenderedCount = nextEnd;
+
+  const remaining = total - nextEnd;
+  if (remaining > 0) {
+    els.resultsLoadMoreWrap.hidden = false;
+    els.resultsShowingCount.textContent = `Showing ${nextEnd} of ${total} records`;
+    els.btnResultsLoadMore.textContent = `Load ${Math.min(PAGE_SIZE, remaining)} more`;
+  } else {
+    els.resultsLoadMoreWrap.hidden = true;
+  }
 }
 
 function escapeHtml(str) {
@@ -534,5 +594,26 @@ els.btnShowAllFilter.addEventListener('click', () => {
   state.filter = 'All';
   renderPreviewStep();
 });
+
+els.btnPreviewLoadMore.addEventListener('click', appendPreviewPage);
+els.btnResultsLoadMore.addEventListener('click', appendResultsPage);
+
+if ('IntersectionObserver' in window) {
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        if (entry.target === els.previewLoadMoreWrap && !els.panelPreview.hidden) {
+          appendPreviewPage();
+        } else if (entry.target === els.resultsLoadMoreWrap && !els.panelResults.hidden) {
+          appendResultsPage();
+        }
+      }
+    },
+    { rootMargin: '200px' }
+  );
+  observer.observe(els.previewLoadMoreWrap);
+  observer.observe(els.resultsLoadMoreWrap);
+}
 
 init();
