@@ -388,6 +388,19 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
       // 5. Logout clears session
       const outRes = await fetch(`${base}/api/studio/auth/logout`, { method: 'POST', headers: { Cookie: updatedCookie } });
       assert.equal(outRes.status, 200);
+
+      // 6. Manual token connect stores encrypted session cookie & populates sites
+      const tokRes = await fetch(`${base}/api/studio/auth/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: 'wf_manual_tok_999' })
+      });
+      assert.equal(tokRes.status, 200);
+      const tokCookie = tokRes.headers.getSetCookie().find((c) => c.startsWith('wf_studio_session=')).split(';')[0];
+      const cfg3 = await fetch(`${base}/api/studio/config`, { headers: { Cookie: tokCookie } }).then((r) => r.json());
+      assert.equal(cfg3.authenticated, true);
+      assert.equal(cfg3.sites.length, 2);
+      assert.equal(JSON.stringify(cfg3).includes('wf_manual_tok_999'), false);
     } finally {
       server.close();
     }

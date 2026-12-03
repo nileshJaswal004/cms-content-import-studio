@@ -15,7 +15,7 @@
       <div class="topbar-meta">
         <select id="select-site" class="input input-compact" aria-label="Active Webflow site" hidden></select>
         <span id="mode-badge" class="meta-text">Loading…</span>
-        <a id="btn-connect-webflow" href="/api/studio/auth/webflow" class="btn btn-secondary btn-sm" hidden>Connect Webflow</a>
+        <button id="btn-connect-webflow" type="button" class="btn btn-secondary btn-sm">Connect Webflow</button>
         <button id="btn-disconnect-webflow" type="button" class="btn btn-ghost btn-sm" hidden>Disconnect</button>
       </div>
     </div>
@@ -229,6 +229,39 @@
       </footer>
     </div>
   </main>
+
+  <!-- Connect / Switch Webflow Account Modal -->
+  <div id="modal-connect" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-connect-title">
+      <div class="card-header">
+        <div>
+          <h2 id="modal-connect-title" class="section-subtitle">Connect Webflow Account</h2>
+          <p class="muted text-sm">Credentials are stored in an encrypted HttpOnly server session cookie.</p>
+        </div>
+        <button id="btn-close-connect" type="button" class="btn btn-ghost btn-sm" aria-label="Close modal">✕</button>
+      </div>
+
+      <div id="modal-oauth-section" hidden>
+        <a href="/api/studio/auth/webflow" class="btn btn-primary" style="width: 100%">
+          Sign in with Webflow OAuth
+        </a>
+        <div class="modal-divider"><span>or use a Site API token</span></div>
+      </div>
+
+      <form id="form-connect-token">
+        <div class="form-group">
+          <label for="input-webflow-token">Webflow API Token</label>
+          <input id="input-webflow-token" type="password" class="input" placeholder="Paste your Webflow v2 API token" autocomplete="off" required />
+          <p class="helper-text">Requires CMS (Read &amp; Write) and Sites (Read) permissions.</p>
+        </div>
+        <div id="connect-error" class="status-banner error" hidden></div>
+        <div class="action-bar" style="margin-top: 12px">
+          <button id="btn-submit-token" type="submit" class="btn btn-primary">Connect</button>
+          <button id="btn-cancel-connect" type="button" class="btn btn-secondary">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <script type="module" src="./app.js"></script>
 </body>

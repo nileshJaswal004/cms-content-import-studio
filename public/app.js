@@ -75,7 +75,15 @@ const els = {
   btnResultsLoadMore: document.getElementById('btn-results-load-more'),
   linkWebflowCms: document.getElementById('link-webflow-cms'),
   btnReviewRemaining: document.getElementById('btn-review-remaining'),
-  btnNewImport: document.getElementById('btn-new-import')
+  btnNewImport: document.getElementById('btn-new-import'),
+  modalConnect: document.getElementById('modal-connect'),
+  modalOAuthSection: document.getElementById('modal-oauth-section'),
+  formConnectToken: document.getElementById('form-connect-token'),
+  inputWebflowToken: document.getElementById('input-webflow-token'),
+  connectError: document.getElementById('connect-error'),
+  btnSubmitToken: document.getElementById('btn-submit-token'),
+  btnCloseConnect: document.getElementById('btn-close-connect'),
+  btnCancelConnect: document.getElementById('btn-cancel-connect')
 };
 
 function announce(msg) {
@@ -150,14 +158,9 @@ async function init() {
     els.modeBadge.textContent = cfg.mode === 'webflow' ? 'Live Webflow API' : 'Local Sandbox';
     els.localeHelper.textContent = `Primary locale · ${cfg.mode === 'webflow' ? 'Live' : 'Sandbox'}`;
 
-    if (cfg.oauthConfigured) {
-      els.btnConnectWebflow.hidden = false;
-      els.btnConnectWebflow.textContent = cfg.authenticated ? 'Switch Account' : 'Connect Webflow';
-      els.btnDisconnectWebflow.hidden = !cfg.authenticated;
-    } else {
-      els.btnConnectWebflow.hidden = true;
-      els.btnDisconnectWebflow.hidden = true;
-    }
+    els.btnConnectWebflow.textContent = cfg.authenticated ? 'Switch Account' : 'Connect Webflow';
+    els.btnDisconnectWebflow.hidden = !cfg.authenticated;
+    els.modalOAuthSection.hidden = !cfg.oauthConfigured;
 
     if (cfg.authenticated && Array.isArray(cfg.sites) && cfg.sites.length > 0) {
       els.selectSite.hidden = false;
@@ -655,6 +658,43 @@ els.btnDisconnectWebflow.addEventListener('click', async () => {
     announce('Disconnected Webflow account.');
   } catch (err) {
     showAlert('Disconnect Failed', err.message);
+  }
+});
+
+function closeConnectModal() {
+  els.modalConnect.hidden = true;
+  els.inputWebflowToken.value = '';
+  els.connectError.hidden = true;
+}
+
+els.btnConnectWebflow.addEventListener('click', () => {
+  els.connectError.hidden = true;
+  els.modalConnect.hidden = false;
+  els.inputWebflowToken.focus();
+});
+
+els.btnCloseConnect.addEventListener('click', closeConnectModal);
+els.btnCancelConnect.addEventListener('click', closeConnectModal);
+
+els.formConnectToken.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  els.connectError.hidden = true;
+  els.btnSubmitToken.disabled = true;
+  els.btnSubmitToken.textContent = 'Connecting…';
+  try {
+    await api('/api/studio/auth/token', {
+      method: 'POST',
+      body: JSON.stringify({ token: els.inputWebflowToken.value })
+    });
+    closeConnectModal();
+    await init();
+    announce('Connected to Webflow account.');
+  } catch (err) {
+    els.connectError.hidden = false;
+    els.connectError.textContent = err.message;
+  } finally {
+    els.btnSubmitToken.disabled = false;
+    els.btnSubmitToken.textContent = 'Connect';
   }
 });
 

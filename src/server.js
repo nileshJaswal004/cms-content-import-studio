@@ -300,6 +300,46 @@ export function createStudioApp(options = {}) {
           return;
         }
 
+        if (pathname === '/api/studio/auth/token' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const token = String(body.token || '').trim();
+          if (!token) {
+            sendJson(res, 400, { error: 'Please enter a Webflow API token.', code: 'TOKEN_REQUIRED' });
+            return;
+          }
+          let sites;
+          try {
+            sites = await fetchAuthorizedSites(token, options.fetchImpl);
+          } catch (err) {
+            sendJson(res, 401, { error: `Invalid Webflow API token: ${err.message}`, code: 'INVALID_TOKEN' });
+            return;
+          }
+          if (!sites || sites.length === 0) {
+            sendJson(res, 400, { error: 'No Webflow sites found for this token.', code: 'NO_SITES_FOUND' });
+            return;
+          }
+          const isSecure = getPublicOrigin(req).startsWith('https://');
+          const sessionCookie = buildCookieHeader(
+            COOKIE_SESSION,
+            encryptPayload(
+              {
+                sessionId: crypto.randomBytes(8).toString('hex'),
+                token,
+                siteId: sites[0].id,
+                sites
+              },
+              sessionKey
+            ),
+            { maxAge: SESSION_MAX_AGE_SEC, secure: isSecure }
+          );
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Set-Cookie': sessionCookie
+          });
+          res.end(JSON.stringify({ authenticated: true, siteId: sites[0].id, sites }));
+          return;
+        }
+
         const ctx = getRequestContext(req);
         const actor = getActor(req, ctx);
         if (!actor) {
