@@ -692,14 +692,18 @@ function closeConnectModal() {
   els.connectError.hidden = true;
 }
 
-function openConnectModal() {
+function handleConnectClick() {
+  if (state.config?.oauthConfigured) {
+    window.location.href = '/api/studio/auth/webflow';
+    return;
+  }
   els.connectError.hidden = true;
   els.modalConnect.hidden = false;
   els.inputWebflowToken.focus();
 }
 
-els.btnConnectWebflow.addEventListener('click', openConnectModal);
-els.btnConnectCta.addEventListener('click', openConnectModal);
+els.btnConnectWebflow.addEventListener('click', handleConnectClick);
+els.btnConnectCta.addEventListener('click', handleConnectClick);
 
 els.btnCloseConnect.addEventListener('click', closeConnectModal);
 
