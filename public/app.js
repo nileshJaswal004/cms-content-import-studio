@@ -82,8 +82,7 @@ const els = {
   inputWebflowToken: document.getElementById('input-webflow-token'),
   connectError: document.getElementById('connect-error'),
   btnSubmitToken: document.getElementById('btn-submit-token'),
-  btnCloseConnect: document.getElementById('btn-close-connect'),
-  btnCancelConnect: document.getElementById('btn-cancel-connect')
+  btnCloseConnect: document.getElementById('btn-close-connect')
 };
 
 function announce(msg) {
@@ -674,7 +673,6 @@ els.btnConnectWebflow.addEventListener('click', () => {
 });
 
 els.btnCloseConnect.addEventListener('click', closeConnectModal);
-els.btnCancelConnect.addEventListener('click', closeConnectModal);
 
 els.formConnectToken.addEventListener('submit', async (e) => {
   e.preventDefault();
