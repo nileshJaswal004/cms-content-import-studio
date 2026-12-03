@@ -165,7 +165,24 @@
         </div>
       </section>
 
-      <!-- STEP 4: IMPORT RESULTS -->
+      <!-- STEP 4A: IMPORT PROGRESS -->
+      <section id="panel-progress" aria-labelledby="heading-progress" hidden>
+        <div class="section-head">
+          <h2 id="heading-progress" class="page-title">Importing drafts</h2>
+          <p class="muted">Keep this window open to see the result.</p>
+        </div>
+
+        <div class="info-banner">
+          <strong>Writing to staged CMS</strong>
+          <p id="progress-status-text">The published site continues serving its existing content.</p>
+        </div>
+
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar">
+          <div id="progress-fill" class="progress-fill" style="width: 15%"></div>
+        </div>
+      </section>
+
+      <!-- STEP 4B: IMPORT RESULTS -->
       <section id="panel-results" aria-labelledby="heading-results" hidden>
         <div class="section-head">
           <h2 id="heading-results" class="page-title">Import completed</h2>

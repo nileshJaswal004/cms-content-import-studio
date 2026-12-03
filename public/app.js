@@ -29,7 +29,11 @@ const els = {
   panelMap: document.getElementById('panel-map'),
   panelPreview: document.getElementById('panel-preview'),
   panelStale: document.getElementById('panel-stale'),
+  panelProgress: document.getElementById('panel-progress'),
   panelResults: document.getElementById('panel-results'),
+  progressStatusText: document.getElementById('progress-status-text'),
+  progressBar: document.getElementById('progress-bar'),
+  progressFill: document.getElementById('progress-fill'),
   mapFileSummary: document.getElementById('map-file-summary'),
   mappingRows: document.getElementById('mapping-rows'),
   sampleTable: document.getElementById('sample-table'),
@@ -82,7 +86,8 @@ function clearAlert() {
 
 function setStep(activeStep) {
   const order = ['upload', 'map', 'preview', 'results'];
-  const logicalStep = activeStep === 'stale' ? 'preview' : activeStep;
+  const logicalStep =
+    activeStep === 'stale' ? 'preview' : activeStep === 'progress' ? 'results' : activeStep;
   const idx = order.indexOf(logicalStep);
   document.querySelectorAll('.step-item').forEach((el) => {
     const sIdx = order.indexOf(el.dataset.step);
@@ -94,6 +99,7 @@ function setStep(activeStep) {
   els.panelMap.hidden = activeStep !== 'map';
   els.panelPreview.hidden = activeStep !== 'preview';
   els.panelStale.hidden = activeStep !== 'stale';
+  els.panelProgress.hidden = activeStep !== 'progress';
   els.panelResults.hidden = activeStep !== 'results';
 }
 
@@ -347,17 +353,34 @@ async function commitImport() {
   if (!state.plan) return;
   clearAlert();
   els.btnCommitImport.disabled = true;
-  els.btnCommitImport.textContent = 'Importing drafts…';
+
+  const totalToProcess = state.plan.counts.create + state.plan.counts.update;
+  let pct = 20;
+  els.progressStatusText.textContent = `Processing ${totalToProcess} record(s). The published site continues serving its existing content.`;
+  els.progressFill.style.width = `${pct}%`;
+  els.progressBar.setAttribute('aria-valuenow', String(pct));
+  setStep('progress');
+  announce(`Importing ${totalToProcess} draft records.`);
+
+  const timer = setInterval(() => {
+    pct = Math.min(pct + 15, 85);
+    els.progressFill.style.width = `${pct}%`;
+    els.progressBar.setAttribute('aria-valuenow', String(pct));
+  }, 350);
 
   try {
     const data = await api(`/api/studio/plans/${encodeURIComponent(state.plan.planId)}/commit`, {
       method: 'POST'
     });
+    clearInterval(timer);
+    els.progressFill.style.width = '100%';
+    els.progressBar.setAttribute('aria-valuenow', '100');
     state.job = data.job;
     renderResultsStep();
     setStep('results');
     announce(`Import ${data.job.status}: ${data.job.summary.completed} drafts written.`);
   } catch (err) {
+    clearInterval(timer);
     if (
       err.code === 'PLAN_NOT_FOUND' ||
       err.code === 'PLAN_EXPIRED' ||
@@ -367,11 +390,10 @@ async function commitImport() {
     ) {
       showStalePreviewState('Preview expired', err.message);
     } else {
+      setStep('preview');
       showAlert('Import Failed', err.message);
     }
     els.btnCommitImport.disabled = false;
-  } finally {
-    els.btnCommitImport.textContent = 'Import drafts';
   }
 }
 
