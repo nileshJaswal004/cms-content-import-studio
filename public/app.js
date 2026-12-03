@@ -1,7 +1,4 @@
-import { handleStaticSandboxApi } from './browser-sandbox.js';
-
 const state = {
-  staticMode: false,
   config: null,
   collectionId: null,
   locale: 'en',
@@ -19,8 +16,6 @@ const state = {
 const els = {
   ariaStatus: document.getElementById('aria-status'),
   modeBadge: document.getElementById('mode-badge'),
-  btnToggleSandbox: document.getElementById('btn-toggle-sandbox'),
-  btnResetSandbox: document.getElementById('btn-reset-sandbox'),
   globalAlert: document.getElementById('global-alert'),
   globalAlertTitle: document.getElementById('global-alert-title'),
   globalAlertMsg: document.getElementById('global-alert-message'),
@@ -29,15 +24,12 @@ const els = {
   localeHelper: document.getElementById('locale-helper'),
   dropzone: document.getElementById('dropzone'),
   fileInput: document.getElementById('file-input'),
-  btnUseSample: document.getElementById('btn-use-sample'),
-  btnLoadCorrected: document.getElementById('btn-load-corrected'),
-  btnPreviewUploadError: document.getElementById('btn-preview-upload-error'),
+  btnBrowseFile: document.getElementById('btn-browse-file'),
   panelUpload: document.getElementById('panel-upload'),
   panelMap: document.getElementById('panel-map'),
   panelPreview: document.getElementById('panel-preview'),
   panelStale: document.getElementById('panel-stale'),
   panelResults: document.getElementById('panel-results'),
-  panelSandbox: document.getElementById('panel-sandbox'),
   mapFileSummary: document.getElementById('map-file-summary'),
   mappingRows: document.getElementById('mapping-rows'),
   sampleTable: document.getElementById('sample-table'),
@@ -51,7 +43,6 @@ const els = {
   previewRowList: document.getElementById('preview-row-list'),
   btnBackToMap: document.getElementById('btn-back-to-map'),
   btnCommitImport: document.getElementById('btn-commit-import'),
-  btnPreviewStale: document.getElementById('btn-preview-stale'),
   staleAlertTitle: document.getElementById('stale-alert-title'),
   staleAlertMessage: document.getElementById('stale-alert-message'),
   btnRegeneratePreview: document.getElementById('btn-regenerate-preview'),
@@ -63,10 +54,7 @@ const els = {
   resultsRowList: document.getElementById('results-row-list'),
   linkWebflowCms: document.getElementById('link-webflow-cms'),
   btnReviewRemaining: document.getElementById('btn-review-remaining'),
-  btnNewImport: document.getElementById('btn-new-import'),
-  btnCloseSandbox: document.getElementById('btn-close-sandbox'),
-  sandboxStagedJson: document.getElementById('sandbox-staged-json'),
-  sandboxLiveJson: document.getElementById('sandbox-live-json')
+  btnNewImport: document.getElementById('btn-new-import')
 };
 
 function announce(msg) {
@@ -110,34 +98,18 @@ function setStep(activeStep) {
 }
 
 async function api(path, options = {}) {
-  if (state.staticMode) {
-    return handleStaticSandboxApi(path, options);
-  }
-  try {
-    const res = await fetch(path, {
-      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-      ...options
-    });
-    const contentType = res.headers.get('content-type') || '';
-    if (res.status === 404 || !contentType.includes('application/json')) {
-      state.staticMode = true;
-      return handleStaticSandboxApi(path, options);
-    }
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const err = new Error(data.error || `Request failed (${res.status})`);
-      err.code = data.code;
-      err.status = res.status;
-      throw err;
-    }
-    return data;
-  } catch (err) {
-    if (err.name === 'TypeError') {
-      state.staticMode = true;
-      return handleStaticSandboxApi(path, options);
-    }
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.code = data.code;
+    err.status = res.status;
     throw err;
   }
+  return data;
 }
 
 async function init() {
@@ -145,13 +117,8 @@ async function init() {
     const cfg = await api('/api/studio/config');
     state.config = cfg;
     state.locale = cfg.defaultLocale;
-    els.modeBadge.textContent = cfg.mode === 'sandbox' ? 'Webflow sandbox' : 'Live Webflow API';
-    els.localeHelper.textContent = `Primary locale · ${cfg.mode === 'sandbox' ? 'Sandbox' : 'Live'}`;
-
-    if (cfg.mode === 'sandbox') {
-      els.btnToggleSandbox.hidden = false;
-      els.btnResetSandbox.hidden = false;
-    }
+    els.modeBadge.textContent = cfg.mode === 'webflow' ? 'Live Webflow API' : 'Local Sandbox';
+    els.localeHelper.textContent = `Primary locale · ${cfg.mode === 'webflow' ? 'Live' : 'Sandbox'}`;
 
     els.selectCollection.innerHTML = '';
     for (const col of cfg.collections) {
@@ -390,11 +357,14 @@ async function commitImport() {
     renderResultsStep();
     setStep('results');
     announce(`Import ${data.job.status}: ${data.job.summary.completed} drafts written.`);
-    if (!els.panelSandbox.hidden) {
-      await refreshSandboxPanel();
-    }
   } catch (err) {
-    if (err.code === 'PLAN_EXPIRED' || err.code === 'PLAN_INVALIDATED' || err.code === 'CMS_DRIFT' || err.code === 'SCHEMA_DRIFT') {
+    if (
+      err.code === 'PLAN_NOT_FOUND' ||
+      err.code === 'PLAN_EXPIRED' ||
+      err.code === 'PLAN_INVALIDATED' ||
+      err.code === 'CMS_DRIFT' ||
+      err.code === 'SCHEMA_DRIFT'
+    ) {
       showStalePreviewState('Preview expired', err.message);
     } else {
       showAlert('Import Failed', err.message);
@@ -471,15 +441,13 @@ function escapeHtml(str) {
     .replaceAll("'", '&#39;');
 }
 
-async function refreshSandboxPanel() {
-  const data = await api('/api/studio/sandbox/state');
-  els.sandboxStagedJson.textContent = JSON.stringify(data.stagedResources, null, 2);
-  els.sandboxLiveJson.textContent = JSON.stringify(data.liveResources, null, 2);
-}
-
 // Event Wiring
 els.dropzone.addEventListener('click', (e) => {
-  if (e.target === els.btnUseSample) return;
+  if (e.target === els.btnBrowseFile) return;
+  els.fileInput.click();
+});
+els.btnBrowseFile.addEventListener('click', (e) => {
+  e.stopPropagation();
   els.fileInput.click();
 });
 els.dropzone.addEventListener('keydown', (e) => {
@@ -505,31 +473,10 @@ els.fileInput.addEventListener('change', async () => {
   els.fileInput.value = '';
 });
 
-els.btnUseSample.addEventListener('click', async (e) => {
-  e.stopPropagation();
-  const data = await api('/api/studio/fixtures/sample-resources-conflicts.csv');
-  await handleCsvInput(data.filename, data.csvText);
-});
-
-els.btnLoadCorrected.addEventListener('click', async () => {
-  const data = await api('/api/studio/fixtures/sample-resources-corrected.csv');
-  await handleCsvInput(data.filename, data.csvText);
-});
-
-els.btnPreviewUploadError.addEventListener('click', async () => {
-  const malformedCsv =
-    'Title,URL Slug,Description,Category Slug\n' +
-    'Getting Started,getting-started,Updated onboarding checklist.,guides\n' +
-    'API Quickstart,api-quickstart,Make your first API request.,guides\n' +
-    'Release Checklist,release-checklist,"Unclosed quote here,release-notes\n';
-  await handleCsvInput('malformed-sample.csv', malformedCsv);
-});
-
 els.btnChangeFile.addEventListener('click', () => setStep('upload'));
 els.btnGeneratePreview.addEventListener('click', generatePreview);
 els.btnBackToMap.addEventListener('click', () => setStep('map'));
 els.btnCommitImport.addEventListener('click', commitImport);
-els.btnPreviewStale.addEventListener('click', () => showStalePreviewState());
 els.btnRegeneratePreview.addEventListener('click', generatePreview);
 
 els.btnReviewRemaining.addEventListener('click', async () => {
@@ -564,19 +511,6 @@ document.querySelectorAll('.stat-card').forEach((btn) => {
 els.btnShowAllFilter.addEventListener('click', () => {
   state.filter = 'All';
   renderPreviewStep();
-});
-
-els.btnToggleSandbox.addEventListener('click', async () => {
-  els.panelSandbox.hidden = !els.panelSandbox.hidden;
-  if (!els.panelSandbox.hidden) await refreshSandboxPanel();
-});
-els.btnCloseSandbox.addEventListener('click', () => {
-  els.panelSandbox.hidden = true;
-});
-els.btnResetSandbox.addEventListener('click', async () => {
-  await api('/api/studio/sandbox/reset', { method: 'POST' });
-  if (!els.panelSandbox.hidden) await refreshSandboxPanel();
-  announce('Sandbox CMS reset to initial seed state.');
 });
 
 init();

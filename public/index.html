@@ -13,13 +13,7 @@
     <div class="topbar-inner">
       <h1 class="brand-title">CMS Content Import Studio</h1>
       <div class="topbar-meta">
-        <span id="mode-badge" class="meta-text">Webflow sandbox</span>
-        <button id="btn-toggle-sandbox" type="button" class="btn btn-ghost btn-sm" hidden>
-          Inspect CMS
-        </button>
-        <button id="btn-reset-sandbox" type="button" class="btn btn-ghost btn-sm" hidden>
-          Reset
-        </button>
+        <span id="mode-badge" class="meta-text">Loading…</span>
       </div>
     </div>
   </header>
@@ -27,9 +21,8 @@
   <main id="studio-main" class="container">
     <div id="aria-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
-    <!-- Main Studio Card (matches Figma frame) -->
+    <!-- Main Studio Card -->
     <div class="studio-shell">
-      <!-- Pill Stepper inside card -->
       <nav aria-label="Import workflow steps" class="stepper">
         <ol class="stepper-list">
           <li class="step-item" data-step="upload">Upload</li>
@@ -58,7 +51,7 @@
         <div class="form-group">
           <label for="select-collection">Target collection</label>
           <select id="select-collection" class="input"></select>
-          <p id="locale-helper" class="helper-text">Primary locale · Sandbox</p>
+          <p id="locale-helper" class="helper-text">Primary locale</p>
         </div>
 
         <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop your CSV here. Press Enter or Space to browse.">
@@ -67,18 +60,9 @@
             <p class="dropzone-title">Drop your CSV here</p>
             <p class="muted text-sm">UTF-8 CSV · Up to 2 MB and 1,000 records</p>
             <div class="dropzone-actions">
-              <button id="btn-use-sample" type="button" class="btn btn-secondary btn-sm">Use sample CSV</button>
+              <button id="btn-browse-file" type="button" class="btn btn-secondary btn-sm">Browse CSV file</button>
             </div>
           </div>
-        </div>
-
-        <div class="demo-fixtures">
-          <button id="btn-preview-upload-error" type="button" class="btn btn-secondary btn-sm">
-            Preview upload error
-          </button>
-          <button id="btn-load-corrected" type="button" class="btn btn-ghost btn-sm">
-            Load corrected CSV
-          </button>
         </div>
       </section>
 
@@ -152,17 +136,15 @@
 
         <div id="preview-status-banner" class="status-banner" hidden></div>
 
-        <!-- Card-based Row List (matching Figma Screen 5) -->
         <div id="preview-row-list" class="row-card-list"></div>
 
         <div class="action-bar">
           <button id="btn-back-to-map" type="button" class="btn btn-secondary">Back to mapping</button>
           <button id="btn-commit-import" type="button" class="btn btn-primary" disabled>Import drafts</button>
-          <button id="btn-preview-stale" type="button" class="btn btn-secondary">Preview stale state</button>
         </div>
       </section>
 
-      <!-- STALE PREVIEW RECOVERY STATE (matching Figma Screen 3) -->
+      <!-- STALE PREVIEW RECOVERY STATE -->
       <section id="panel-stale" aria-labelledby="heading-stale" hidden>
         <div class="section-head">
           <h2 id="heading-stale" class="page-title">Refresh the preview</h2>
@@ -183,7 +165,7 @@
         </div>
       </section>
 
-      <!-- STEP 4: IMPORT RESULTS (matching Figma Screen 4) -->
+      <!-- STEP 4: IMPORT RESULTS -->
       <section id="panel-results" aria-labelledby="heading-results" hidden>
         <div class="section-head">
           <h2 id="heading-results" class="page-title">Import completed</h2>
@@ -195,7 +177,6 @@
           <p id="results-banner-sub"></p>
         </div>
 
-        <!-- Card-based Result List -->
         <div id="results-row-list" class="row-card-list"></div>
 
         <div class="action-bar">
@@ -211,29 +192,8 @@
         </div>
       </section>
 
-      <!-- SANDBOX INSPECTOR -->
-      <section id="panel-sandbox" class="sandbox-panel" aria-labelledby="heading-sandbox" hidden>
-        <div class="card-header">
-          <div>
-            <h3 id="heading-sandbox" class="section-subtitle">Sandbox CMS State (Staged vs. Live)</h3>
-            <p class="muted text-sm">Verify that staged draft updates do not alter published live content.</p>
-          </div>
-          <button id="btn-close-sandbox" type="button" class="btn btn-ghost btn-sm">Close</button>
-        </div>
-        <div class="sandbox-grid">
-          <div>
-            <h4 class="section-subtitle">Staged Resources</h4>
-            <pre id="sandbox-staged-json" class="code-box"></pre>
-          </div>
-          <div>
-            <h4 class="section-subtitle">Live Resources</h4>
-            <pre id="sandbox-live-json" class="code-box"></pre>
-          </div>
-        </div>
-      </section>
-
       <footer class="studio-footer">
-        <span>Portfolio demo · Fictional content</span>
+        <span>CMS Content Import Studio · Staged drafts only</span>
       </footer>
     </div>
   </main>

@@ -146,7 +146,7 @@ export class WebflowCmsClient {
     });
   }
 
-  getCmsDashboardUrl(collectionId) {
-    return `https://webflow.com/design/${this.siteId}?cmsCollection=${encodeURIComponent(collectionId)}`;
+  getCmsDashboardUrl() {
+    return `https://webflow.com/dashboard/sites/${encodeURIComponent(this.siteId)}`;
   }
 }

@@ -119,7 +119,7 @@ export function createStudioApp(options = {}) {
       }
 
       // Serve static assets under /cms-content-import-studio/assets/* or relative root paths
-      const staticFiles = new Set(['/styles.css', '/app.js', '/browser-sandbox.js']);
+      const staticFiles = new Set(['/styles.css', '/app.js']);
       if (
         req.method === 'GET' &&
         (pathname.startsWith('/cms-content-import-studio/assets/') || staticFiles.has(pathname))
@@ -278,42 +278,6 @@ export function createStudioApp(options = {}) {
             return;
           }
           sendJson(res, 200, { job });
-          return;
-        }
-
-        if (pathname === '/api/studio/sandbox/state' && req.method === 'GET') {
-          if (mode !== 'sandbox') {
-            sendJson(res, 400, { error: 'Sandbox state inspection is only available in sandbox mode.' });
-            return;
-          }
-          const [categories, stagedResources, liveResources] = await Promise.all([
-            cmsClient.listLiveItems('col_resource_categories', defaultLocale),
-            cmsClient.listStagedItems('col_resources', defaultLocale),
-            cmsClient.listLiveItems('col_resources', defaultLocale)
-          ]);
-          sendJson(res, 200, { categories, stagedResources, liveResources });
-          return;
-        }
-
-        if (pathname === '/api/studio/sandbox/reset' && req.method === 'POST') {
-          if (mode !== 'sandbox') {
-            sendJson(res, 400, { error: 'Sandbox reset is only available in sandbox mode.' });
-            return;
-          }
-          cmsClient.reset();
-          sendJson(res, 200, { reset: true });
-          return;
-        }
-
-        const fixtureMatch = pathname.match(/^\/api\/studio\/fixtures\/([^/]+)$/);
-        if (fixtureMatch && req.method === 'GET') {
-          const name = path.basename(decodeURIComponent(fixtureMatch[1]));
-          if (!name.endsWith('.csv')) {
-            sendJson(res, 400, { error: 'Invalid fixture name.' });
-            return;
-          }
-          const csv = await fs.readFile(path.join(FIXTURES_DIR, name), 'utf8');
-          sendJson(res, 200, { filename: name, csvText: csv });
           return;
         }
 
