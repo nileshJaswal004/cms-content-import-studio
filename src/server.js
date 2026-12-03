@@ -36,7 +36,8 @@ const MIME_TYPES = {
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.csv': 'text/csv; charset=utf-8',
-  '.svg': 'image/svg+xml'
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png'
 };
 
 export function createStudioApp(options = {}) {
@@ -189,7 +190,7 @@ export function createStudioApp(options = {}) {
       }
 
       // Serve static assets under /cms-content-import-studio/assets/* or relative root paths
-      const staticFiles = new Set(['/styles.css', '/app.js']);
+      const staticFiles = new Set(['/styles.css', '/app.js', '/favicon.png']);
       if (
         req.method === 'GET' &&
         (pathname.startsWith('/cms-content-import-studio/assets/') || staticFiles.has(pathname))
