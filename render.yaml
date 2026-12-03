@@ -7,6 +7,12 @@ services:
     startCommand: npm start
     healthCheckPath: /api/studio/config
     envVars:
+      - key: WEBFLOW_CLIENT_ID
+        sync: false
+      - key: WEBFLOW_CLIENT_SECRET
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
       - key: WEBFLOW_API_TOKEN
         sync: false
       - key: WEBFLOW_SITE_ID

@@ -10,6 +10,7 @@ import { WebflowCmsClient } from '../src/cms/webflowClient.js';
 import { buildImportPlan, suggestMappings, PlanStore } from '../src/studio/planner.js';
 import { ImportCoordinator } from '../src/studio/importer.js';
 import { createStudioApp } from '../src/server.js';
+import { encryptPayload, decryptPayload, resolveSessionKey } from '../src/auth/webflowOAuth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.resolve(__dirname, '../fixtures');
@@ -308,5 +309,87 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
       () => coordinator.executePlan({ plan: expiredPlan, cmsClient: cms, actor: 'alice@example.com' }),
       { code: 'PLAN_EXPIRED' }
     );
+  });
+
+  it('encrypts/decrypts OAuth session cookies and handles Webflow OAuth callback, site switching, and logout', async () => {
+    const key = resolveSessionKey('test-secret-123');
+    const token = encryptPayload({ siteId: 'site_1', token: 'secret_tok' }, key);
+    assert.deepEqual(decryptPayload(token, key), { siteId: 'site_1', token: 'secret_tok' });
+    assert.equal(decryptPayload(`${token}tamper`, key), null);
+
+    const mockFetch = async (url) => {
+      if (url === 'https://api.webflow.com/oauth/access_token') {
+        return new Response(JSON.stringify({ access_token: 'wf_oauth_tok_123' }), { status: 200 });
+      }
+      if (url === 'https://api.webflow.com/v2/sites') {
+        return new Response(
+          JSON.stringify({
+            sites: [
+              { id: 'site_a', displayName: 'Site A', shortName: 'site-a' },
+              { id: 'site_b', displayName: 'Site B', shortName: 'site-b' }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === 'https://api.webflow.com/v2/sites/site_a/collections' || url === 'https://api.webflow.com/v2/sites/site_b/collections') {
+        return new Response(JSON.stringify({ collections: [{ id: 'col_1', displayName: 'Resources', slug: 'resources', fields: [] }] }), {
+          status: 200
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    };
+
+    const { server } = createStudioApp({
+      oauthClientId: 'cid_test',
+      oauthClientSecret: 'csec_test',
+      sessionSecret: 'test-secret-123',
+      fetchImpl: mockFetch
+    });
+    await new Promise((r) => server.listen(0, r));
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    try {
+      // 1. Initiate OAuth -> get state cookie + redirect
+      const authRes = await fetch(`${base}/api/studio/auth/webflow`, { redirect: 'manual' });
+      assert.equal(authRes.status, 302);
+      const location = authRes.headers.get('location');
+      assert.match(location, /^https:\/\/webflow\.com\/oauth\/authorize\?/);
+      const stateParam = new URL(location).searchParams.get('state');
+      const stateCookie = authRes.headers.getSetCookie()[0].split(';')[0];
+
+      // 2. Callback exchanges code -> sets encrypted session cookie
+      const cbRes = await fetch(`${base}/api/auth/webflow/callback?code=abc&state=${stateParam}`, {
+        headers: { Cookie: stateCookie },
+        redirect: 'manual'
+      });
+      assert.equal(cbRes.status, 302);
+      const sessionCookie = cbRes.headers.getSetCookie().find((c) => c.startsWith('wf_studio_session=')).split(';')[0];
+
+      // 3. Config reflects OAuth session & sites (without leaking token)
+      const cfg = await fetch(`${base}/api/studio/config`, { headers: { Cookie: sessionCookie } }).then((r) => r.json());
+      assert.equal(cfg.mode, 'webflow');
+      assert.equal(cfg.authenticated, true);
+      assert.equal(cfg.siteId, 'site_a');
+      assert.equal(cfg.sites.length, 2);
+      assert.equal(JSON.stringify(cfg).includes('wf_oauth_tok_123'), false);
+
+      // 4. Switch site to site_b
+      const switchRes = await fetch(`${base}/api/studio/auth/site`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: sessionCookie },
+        body: JSON.stringify({ siteId: 'site_b' })
+      });
+      assert.equal(switchRes.status, 200);
+      const updatedCookie = switchRes.headers.getSetCookie()[0].split(';')[0];
+      const cfg2 = await fetch(`${base}/api/studio/config`, { headers: { Cookie: updatedCookie } }).then((r) => r.json());
+      assert.equal(cfg2.siteId, 'site_b');
+
+      // 5. Logout clears session
+      const outRes = await fetch(`${base}/api/studio/auth/logout`, { method: 'POST', headers: { Cookie: updatedCookie } });
+      assert.equal(outRes.status, 200);
+    } finally {
+      server.close();
+    }
   });
 });

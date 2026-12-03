@@ -13,7 +13,10 @@
     <div class="topbar-inner">
       <h1 class="brand-title">CMS Content Import Studio</h1>
       <div class="topbar-meta">
+        <select id="select-site" class="input input-compact" aria-label="Active Webflow site" hidden></select>
         <span id="mode-badge" class="meta-text">Loading…</span>
+        <a id="btn-connect-webflow" href="/api/studio/auth/webflow" class="btn btn-secondary btn-sm" hidden>Connect Webflow</a>
+        <button id="btn-disconnect-webflow" type="button" class="btn btn-ghost btn-sm" hidden>Disconnect</button>
       </div>
     </div>
   </header>

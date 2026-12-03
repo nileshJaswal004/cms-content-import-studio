@@ -21,7 +21,10 @@ const state = {
 
 const els = {
   ariaStatus: document.getElementById('aria-status'),
+  selectSite: document.getElementById('select-site'),
   modeBadge: document.getElementById('mode-badge'),
+  btnConnectWebflow: document.getElementById('btn-connect-webflow'),
+  btnDisconnectWebflow: document.getElementById('btn-disconnect-webflow'),
   globalAlert: document.getElementById('global-alert'),
   globalAlertTitle: document.getElementById('global-alert-title'),
   globalAlertMsg: document.getElementById('global-alert-message'),
@@ -133,12 +136,42 @@ async function api(path, options = {}) {
 }
 
 async function init() {
+  const params = new URLSearchParams(window.location.search);
+  const authError = params.get('auth_error');
+  if (authError) {
+    showAlert('Webflow Authentication Error', authError);
+    window.history.replaceState({}, '', window.location.pathname);
+  }
+
   try {
     const cfg = await api('/api/studio/config');
     state.config = cfg;
     state.locale = cfg.defaultLocale;
     els.modeBadge.textContent = cfg.mode === 'webflow' ? 'Live Webflow API' : 'Local Sandbox';
     els.localeHelper.textContent = `Primary locale · ${cfg.mode === 'webflow' ? 'Live' : 'Sandbox'}`;
+
+    if (cfg.oauthConfigured) {
+      els.btnConnectWebflow.hidden = false;
+      els.btnConnectWebflow.textContent = cfg.authenticated ? 'Switch Account' : 'Connect Webflow';
+      els.btnDisconnectWebflow.hidden = !cfg.authenticated;
+    } else {
+      els.btnConnectWebflow.hidden = true;
+      els.btnDisconnectWebflow.hidden = true;
+    }
+
+    if (cfg.authenticated && Array.isArray(cfg.sites) && cfg.sites.length > 0) {
+      els.selectSite.hidden = false;
+      els.selectSite.innerHTML = '';
+      for (const s of cfg.sites) {
+        const opt = document.createElement('option');
+        opt.value = s.id;
+        opt.textContent = s.displayName;
+        if (s.id === cfg.siteId) opt.selected = true;
+        els.selectSite.appendChild(opt);
+      }
+    } else {
+      els.selectSite.hidden = true;
+    }
 
     els.selectCollection.innerHTML = '';
     for (const col of cfg.collections) {
@@ -148,6 +181,8 @@ async function init() {
       els.selectCollection.appendChild(opt);
     }
     state.collectionId = cfg.collections[0]?.id || null;
+    state.plan = null;
+    state.job = null;
     setStep('upload');
   } catch (err) {
     showAlert('Initialization failed', err.message);
@@ -599,6 +634,29 @@ els.btnShowAllFilter.addEventListener('click', () => {
 
 els.btnPreviewLoadMore.addEventListener('click', appendPreviewPage);
 els.btnResultsLoadMore.addEventListener('click', appendResultsPage);
+
+els.selectSite.addEventListener('change', async () => {
+  try {
+    await api('/api/studio/auth/site', {
+      method: 'POST',
+      body: JSON.stringify({ siteId: els.selectSite.value })
+    });
+    await init();
+    announce('Switched active Webflow site.');
+  } catch (err) {
+    showAlert('Site Switch Failed', err.message);
+  }
+});
+
+els.btnDisconnectWebflow.addEventListener('click', async () => {
+  try {
+    await api('/api/studio/auth/logout', { method: 'POST' });
+    await init();
+    announce('Disconnected Webflow account.');
+  } catch (err) {
+    showAlert('Disconnect Failed', err.message);
+  }
+});
 
 if ('IntersectionObserver' in window) {
   const previewObserver = new IntersectionObserver(

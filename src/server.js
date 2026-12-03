@@ -1,4 +1,5 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -8,6 +9,20 @@ import { SandboxCmsClient } from './cms/sandboxClient.js';
 import { WebflowCmsClient } from './cms/webflowClient.js';
 import { buildImportPlan, suggestMappings, PlanStore } from './studio/planner.js';
 import { ImportCoordinator } from './studio/importer.js';
+import {
+  COOKIE_SESSION,
+  COOKIE_STATE,
+  SESSION_MAX_AGE_SEC,
+  resolveSessionKey,
+  encryptPayload,
+  decryptPayload,
+  parseCookies,
+  buildCookieHeader,
+  getPublicOrigin,
+  buildAuthorizeUrl,
+  exchangeCodeForToken,
+  fetchAuthorizedSites
+} from './auth/webflowOAuth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,10 +67,45 @@ export function createStudioApp(options = {}) {
   const planStore = options.planStore || new PlanStore();
   const coordinator = options.coordinator || new ImportCoordinator();
 
-  function getActor(req) {
+  const oauthClientId = options.oauthClientId ?? process.env.WEBFLOW_CLIENT_ID;
+  const oauthClientSecret = options.oauthClientSecret ?? process.env.WEBFLOW_CLIENT_SECRET;
+  const oauthConfigured = Boolean(oauthClientId && oauthClientSecret);
+  const sessionKey = resolveSessionKey(options.sessionSecret ?? process.env.SESSION_SECRET);
+
+  function getRequestContext(req) {
+    const cookies = parseCookies(req.headers.cookie);
+    const session = decryptPayload(cookies[COOKIE_SESSION], sessionKey);
+    if (session && session.token && session.siteId && !options.cmsClient) {
+      return {
+        mode: 'webflow',
+        authenticated: true,
+        session,
+        cmsClient: new WebflowCmsClient({
+          token: session.token,
+          siteId: session.siteId,
+          fetchImpl: options.fetchImpl
+        }),
+        allowedCols: null,
+        locale: 'primary'
+      };
+    }
+    return {
+      mode,
+      authenticated: false,
+      session: null,
+      cmsClient,
+      allowedCols: allowedCollections,
+      locale: defaultLocale
+    };
+  }
+
+  function getActor(req, ctx) {
     const headerActor = req.headers['x-studio-actor'];
     if (typeof headerActor === 'string' && headerActor.trim()) {
       return headerActor.trim();
+    }
+    if (ctx?.session?.sessionId) {
+      return `webflow:${ctx.session.sessionId}`;
     }
     if (process.env.REQUIRE_AUTH === 'true') {
       return null;
@@ -63,14 +113,14 @@ export function createStudioApp(options = {}) {
     return 'editor@portfolio-sandbox.local';
   }
 
-  function assertAllowedCollection(collectionId) {
+  function assertAllowedCollection(collectionId, allowedCols) {
     if (!collectionId) {
       const err = new Error('Target collectionId is required.');
       err.status = 400;
       err.code = 'COLLECTION_REQUIRED';
       throw err;
     }
-    if (allowedCollections && !allowedCollections.has(collectionId)) {
+    if (allowedCols && !allowedCols.has(collectionId)) {
       const err = new Error(`Collection "${collectionId}" is not in the configured write allowlist.`);
       err.status = 403;
       err.code = 'COLLECTION_NOT_ALLOWED';
@@ -148,22 +198,151 @@ export function createStudioApp(options = {}) {
         return;
       }
 
+      // Webflow OAuth callback (outside /api/studio/* so Webflow redirect URI is clean)
+      if (pathname === '/api/auth/webflow/callback' && req.method === 'GET') {
+        if (!oauthConfigured) {
+          res.writeHead(302, { Location: '/cms-content-import-studio?auth_error=OAuth+is+not+configured' });
+          res.end();
+          return;
+        }
+        const oauthError = url.searchParams.get('error_description') || url.searchParams.get('error');
+        if (oauthError) {
+          res.writeHead(302, { Location: `/cms-content-import-studio?auth_error=${encodeURIComponent(oauthError)}` });
+          res.end();
+          return;
+        }
+        const code = url.searchParams.get('code');
+        const stateParam = url.searchParams.get('state');
+        const cookies = parseCookies(req.headers.cookie);
+        const savedState = decryptPayload(cookies[COOKIE_STATE], sessionKey);
+        if (!code || !stateParam || !savedState || savedState.state !== stateParam) {
+          res.writeHead(302, { Location: '/cms-content-import-studio?auth_error=Invalid+OAuth+state' });
+          res.end();
+          return;
+        }
+
+        const origin = getPublicOrigin(req);
+        const redirectUri = `${origin}/api/auth/webflow/callback`;
+        const isSecure = origin.startsWith('https://');
+        const accessToken = await exchangeCodeForToken({
+          clientId: oauthClientId,
+          clientSecret: oauthClientSecret,
+          code,
+          redirectUri,
+          fetchImpl: options.fetchImpl
+        });
+        const sites = await fetchAuthorizedSites(accessToken, options.fetchImpl);
+        if (sites.length === 0) {
+          res.writeHead(302, { Location: '/cms-content-import-studio?auth_error=No+authorized+Webflow+sites+found' });
+          res.end();
+          return;
+        }
+
+        const sessionCookie = buildCookieHeader(
+          COOKIE_SESSION,
+          encryptPayload(
+            {
+              sessionId: crypto.randomBytes(8).toString('hex'),
+              token: accessToken,
+              siteId: sites[0].id,
+              sites
+            },
+            sessionKey
+          ),
+          { maxAge: SESSION_MAX_AGE_SEC, secure: isSecure }
+        );
+        const clearStateCookie = buildCookieHeader(COOKIE_STATE, '', { maxAge: 0, secure: isSecure });
+
+        res.writeHead(302, {
+          Location: '/cms-content-import-studio',
+          'Set-Cookie': [sessionCookie, clearStateCookie]
+        });
+        res.end();
+        return;
+      }
+
       // API routes
       if (pathname.startsWith('/api/studio')) {
-        const actor = getActor(req);
+        // OAuth initiation & session endpoints
+        if (pathname === '/api/studio/auth/webflow' && req.method === 'GET') {
+          if (!oauthConfigured) {
+            sendJson(res, 501, {
+              error: 'Webflow OAuth is not configured on the server (set WEBFLOW_CLIENT_ID and WEBFLOW_CLIENT_SECRET).',
+              code: 'OAUTH_NOT_CONFIGURED'
+            });
+            return;
+          }
+          const origin = getPublicOrigin(req);
+          const isSecure = origin.startsWith('https://');
+          const oauthState = crypto.randomBytes(16).toString('hex');
+          const stateCookie = buildCookieHeader(
+            COOKIE_STATE,
+            encryptPayload({ state: oauthState, ts: Date.now() }, sessionKey),
+            { maxAge: 600, secure: isSecure }
+          );
+          const authorizeUrl = buildAuthorizeUrl({
+            clientId: oauthClientId,
+            redirectUri: `${origin}/api/auth/webflow/callback`,
+            state: oauthState
+          });
+          res.writeHead(302, { Location: authorizeUrl, 'Set-Cookie': stateCookie });
+          res.end();
+          return;
+        }
+
+        if (pathname === '/api/studio/auth/logout' && req.method === 'POST') {
+          const isSecure = getPublicOrigin(req).startsWith('https://');
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Set-Cookie': buildCookieHeader(COOKIE_SESSION, '', { maxAge: 0, secure: isSecure })
+          });
+          res.end(JSON.stringify({ loggedOut: true }));
+          return;
+        }
+
+        const ctx = getRequestContext(req);
+        const actor = getActor(req, ctx);
         if (!actor) {
           sendJson(res, 401, { error: 'Authentication required.', code: 'UNAUTHORIZED' });
           return;
         }
 
+        if (pathname === '/api/studio/auth/site' && req.method === 'POST') {
+          if (!ctx.session) {
+            sendJson(res, 400, { error: 'No active Webflow OAuth session.', code: 'NO_OAUTH_SESSION' });
+            return;
+          }
+          const body = await readJsonBody(req);
+          const targetSite = (ctx.session.sites || []).find((s) => s.id === body.siteId);
+          if (!targetSite) {
+            sendJson(res, 403, { error: 'Site is not authorized in this session.', code: 'SITE_NOT_AUTHORIZED' });
+            return;
+          }
+          const isSecure = getPublicOrigin(req).startsWith('https://');
+          const updatedSession = { ...ctx.session, siteId: targetSite.id };
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Set-Cookie': buildCookieHeader(
+              COOKIE_SESSION,
+              encryptPayload(updatedSession, sessionKey),
+              { maxAge: SESSION_MAX_AGE_SEC, secure: isSecure }
+            )
+          });
+          res.end(JSON.stringify({ siteId: targetSite.id }));
+          return;
+        }
+
         if (pathname === '/api/studio/config' && req.method === 'GET') {
-          const allCols = await cmsClient.listCollections();
-          const collections = allowedCollections ? allCols.filter((c) => allowedCollections.has(c.id)) : allCols;
+          const allCols = await ctx.cmsClient.listCollections();
+          const collections = ctx.allowedCols ? allCols.filter((c) => ctx.allowedCols.has(c.id)) : allCols;
           sendJson(res, 200, {
-            mode,
+            mode: ctx.mode,
+            oauthConfigured,
+            authenticated: ctx.authenticated,
+            sites: ctx.session?.sites || [],
             actor,
-            siteId: cmsClient.siteId || 'sandbox',
-            defaultLocale,
+            siteId: ctx.cmsClient.siteId || 'sandbox',
+            defaultLocale: ctx.locale,
             limits: { maxBytes, maxRows },
             collections: collections.map((c) => ({
               id: c.id,
@@ -178,19 +357,19 @@ export function createStudioApp(options = {}) {
         const schemaMatch = pathname.match(/^\/api\/studio\/collections\/([^/]+)\/schema$/);
         if (schemaMatch && req.method === 'GET') {
           const collectionId = decodeURIComponent(schemaMatch[1]);
-          assertAllowedCollection(collectionId);
-          const schema = await cmsClient.getCollectionSchema(collectionId);
+          assertAllowedCollection(collectionId, ctx.allowedCols);
+          const schema = await ctx.cmsClient.getCollectionSchema(collectionId);
           sendJson(res, 200, { schema });
           return;
         }
 
         if (pathname === '/api/studio/parse' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          const collectionId = body.collectionId || (allowedCollections ? Array.from(allowedCollections)[0] : null);
-          assertAllowedCollection(collectionId);
+          const collectionId = body.collectionId || (ctx.allowedCols ? Array.from(ctx.allowedCols)[0] : null);
+          assertAllowedCollection(collectionId, ctx.allowedCols);
           const csvBuffer = Buffer.from(body.csvText || '', 'utf8');
           const parsed = parseCsv(csvBuffer, { maxBytes, maxRows });
-          const schema = await cmsClient.getCollectionSchema(collectionId);
+          const schema = await ctx.cmsClient.getCollectionSchema(collectionId);
           const suggestedMapping = suggestMappings(parsed.headers, schema.fields);
 
           sendJson(res, 200, {
@@ -206,9 +385,9 @@ export function createStudioApp(options = {}) {
 
         if (pathname === '/api/studio/preview' && req.method === 'POST') {
           const body = await readJsonBody(req);
-          const collectionId = body.collectionId || (allowedCollections ? Array.from(allowedCollections)[0] : null);
-          const locale = body.locale || defaultLocale;
-          assertAllowedCollection(collectionId);
+          const collectionId = body.collectionId || (ctx.allowedCols ? Array.from(ctx.allowedCols)[0] : null);
+          const locale = body.locale || ctx.locale;
+          assertAllowedCollection(collectionId, ctx.allowedCols);
 
           if (body.previousPlanId) {
             planStore.invalidate(body.previousPlanId);
@@ -217,7 +396,7 @@ export function createStudioApp(options = {}) {
           const csvBuffer = Buffer.from(body.csvText || '', 'utf8');
           const parsedCsv = parseCsv(csvBuffer, { maxBytes, maxRows });
           const plan = await buildImportPlan({
-            cmsClient,
+            cmsClient: ctx.cmsClient,
             collectionId,
             locale,
             parsedCsv,
@@ -262,9 +441,9 @@ export function createStudioApp(options = {}) {
           const planId = decodeURIComponent(commitMatch[1]);
           const plan = planStore.get(planId);
           if (plan) {
-            assertAllowedCollection(plan.collectionId);
+            assertAllowedCollection(plan.collectionId, ctx.allowedCols);
           }
-          const job = await coordinator.executePlan({ plan, cmsClient, actor });
+          const job = await coordinator.executePlan({ plan, cmsClient: ctx.cmsClient, actor });
           sendJson(res, 200, { job });
           return;
         }
