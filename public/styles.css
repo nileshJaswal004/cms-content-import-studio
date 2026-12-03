@@ -195,6 +195,14 @@ body {
 .dropzone-title { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
 .dropzone-actions { margin-top: 16px; }
 
+.empty-connect-box {
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 42px 20px;
+  text-align: center;
+  background: #fafbfc;
+}
+
 .demo-fixtures {
   margin-top: 16px;
   display: flex;

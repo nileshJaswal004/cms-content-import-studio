@@ -34,6 +34,8 @@ const els = {
   dropzone: document.getElementById('dropzone'),
   fileInput: document.getElementById('file-input'),
   btnBrowseFile: document.getElementById('btn-browse-file'),
+  panelDisconnected: document.getElementById('panel-disconnected'),
+  btnConnectCta: document.getElementById('btn-connect-cta'),
   panelUpload: document.getElementById('panel-upload'),
   panelMap: document.getElementById('panel-map'),
   panelPreview: document.getElementById('panel-preview'),
@@ -111,14 +113,21 @@ function clearAlert() {
 function setStep(activeStep) {
   const order = ['upload', 'map', 'preview', 'results'];
   const logicalStep =
-    activeStep === 'stale' ? 'preview' : activeStep === 'progress' ? 'results' : activeStep;
-  const idx = order.indexOf(logicalStep);
+    activeStep === 'disconnected'
+      ? null
+      : activeStep === 'stale'
+      ? 'preview'
+      : activeStep === 'progress'
+      ? 'results'
+      : activeStep;
+  const idx = logicalStep ? order.indexOf(logicalStep) : -1;
   document.querySelectorAll('.step-item').forEach((el) => {
     const sIdx = order.indexOf(el.dataset.step);
-    el.classList.toggle('active', sIdx === idx);
-    el.classList.toggle('done', sIdx < idx);
+    el.classList.toggle('active', idx >= 0 && sIdx === idx);
+    el.classList.toggle('done', idx >= 0 && sIdx < idx);
   });
 
+  els.panelDisconnected.hidden = activeStep !== 'disconnected';
   els.panelUpload.hidden = activeStep !== 'upload';
   els.panelMap.hidden = activeStep !== 'map';
   els.panelPreview.hidden = activeStep !== 'preview';
@@ -154,7 +163,24 @@ async function init() {
     const cfg = await api('/api/studio/config');
     state.config = cfg;
     state.locale = cfg.defaultLocale;
-    els.modeBadge.textContent = cfg.mode === 'webflow' ? 'Live Webflow API' : 'Local Sandbox';
+
+    if (cfg.mode === 'disconnected') {
+      els.modeBadge.textContent = 'Disconnected';
+      els.modeBadge.className = 'badge badge-conflict';
+      els.btnConnectWebflow.textContent = 'Connect Webflow';
+      els.btnDisconnectWebflow.hidden = true;
+      els.selectSite.hidden = true;
+      els.modalOAuthSection.hidden = !cfg.oauthConfigured;
+      els.selectCollection.innerHTML = '';
+      state.collectionId = null;
+      state.plan = null;
+      state.job = null;
+      setStep('disconnected');
+      return;
+    }
+
+    els.modeBadge.textContent = cfg.mode === 'webflow' ? 'Connected · Live' : 'Local Sandbox';
+    els.modeBadge.className = cfg.mode === 'webflow' ? 'badge badge-create' : 'badge badge-neutral';
     els.localeHelper.textContent = `Primary locale · ${cfg.mode === 'webflow' ? 'Live' : 'Sandbox'}`;
 
     els.btnConnectWebflow.textContent = cfg.authenticated ? 'Switch Account' : 'Connect Webflow';
@@ -666,11 +692,14 @@ function closeConnectModal() {
   els.connectError.hidden = true;
 }
 
-els.btnConnectWebflow.addEventListener('click', () => {
+function openConnectModal() {
   els.connectError.hidden = true;
   els.modalConnect.hidden = false;
   els.inputWebflowToken.focus();
-});
+}
+
+els.btnConnectWebflow.addEventListener('click', openConnectModal);
+els.btnConnectCta.addEventListener('click', openConnectModal);
 
 els.btnCloseConnect.addEventListener('click', closeConnectModal);
 

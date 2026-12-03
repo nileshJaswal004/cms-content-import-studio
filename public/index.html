@@ -44,6 +44,22 @@
         <button id="global-alert-action" type="button" class="btn btn-sm btn-secondary" hidden></button>
       </div>
 
+      <!-- DISCONNECTED STATE (shown before Webflow authentication) -->
+      <section id="panel-disconnected" aria-labelledby="heading-disconnected" hidden>
+        <div class="section-head">
+          <h2 id="heading-disconnected" class="page-title">Connect your Webflow account</h2>
+          <p class="muted">Authenticate with Webflow to load your sites and CMS collections.</p>
+        </div>
+
+        <div class="empty-connect-box">
+          <p class="dropzone-title">No Webflow account connected</p>
+          <p class="muted text-sm">Connect via Webflow OAuth or a Site API token. Credentials stay in an encrypted HttpOnly session cookie.</p>
+          <div class="dropzone-actions">
+            <button id="btn-connect-cta" type="button" class="btn btn-primary">Connect Webflow</button>
+          </div>
+        </div>
+      </section>
+
       <!-- STEP 1: UPLOAD -->
       <section id="panel-upload" aria-labelledby="heading-upload">
         <div class="section-head">

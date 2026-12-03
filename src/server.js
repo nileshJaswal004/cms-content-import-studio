@@ -72,6 +72,8 @@ export function createStudioApp(options = {}) {
   const oauthConfigured = Boolean(oauthClientId && oauthClientSecret);
   const sessionKey = resolveSessionKey(options.sessionSecret ?? process.env.SESSION_SECRET);
 
+  const requireConnect = options.requireConnect ?? process.env.REQUIRE_CONNECT === 'true';
+
   function getRequestContext(req) {
     const cookies = parseCookies(req.headers.cookie);
     const session = decryptPayload(cookies[COOKIE_SESSION], sessionKey);
@@ -89,9 +91,19 @@ export function createStudioApp(options = {}) {
         locale: 'primary'
       };
     }
+    if (requireConnect && !options.cmsClient) {
+      return {
+        mode: 'disconnected',
+        authenticated: false,
+        session: null,
+        cmsClient: null,
+        allowedCols: null,
+        locale: 'primary'
+      };
+    }
     return {
       mode,
-      authenticated: false,
+      authenticated: mode === 'webflow',
       session: null,
       cmsClient,
       allowedCols: allowedCollections,
@@ -373,6 +385,20 @@ export function createStudioApp(options = {}) {
         }
 
         if (pathname === '/api/studio/config' && req.method === 'GET') {
+          if (ctx.mode === 'disconnected') {
+            sendJson(res, 200, {
+              mode: 'disconnected',
+              oauthConfigured,
+              authenticated: false,
+              sites: [],
+              actor,
+              siteId: null,
+              defaultLocale: ctx.locale,
+              limits: { maxBytes, maxRows },
+              collections: []
+            });
+            return;
+          }
           const allCols = await ctx.cmsClient.listCollections();
           const collections = ctx.allowedCols ? allCols.filter((c) => ctx.allowedCols.has(c.id)) : allCols;
           sendJson(res, 200, {
@@ -390,6 +416,14 @@ export function createStudioApp(options = {}) {
               slug: c.slug,
               fields: c.fields
             }))
+          });
+          return;
+        }
+
+        if (ctx.mode === 'disconnected') {
+          sendJson(res, 401, {
+            error: 'No Webflow account connected. Please connect your Webflow account first.',
+            code: 'NOT_CONNECTED'
           });
           return;
         }

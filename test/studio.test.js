@@ -341,6 +341,7 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
     };
 
     const { server } = createStudioApp({
+      requireConnect: true,
       oauthClientId: 'cid_test',
       oauthClientSecret: 'csec_test',
       sessionSecret: 'test-secret-123',
@@ -350,6 +351,18 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
     const base = `http://127.0.0.1:${server.address().port}`;
 
     try {
+      // 0. Before connecting -> disconnected state
+      const discCfg = await fetch(`${base}/api/studio/config`).then((r) => r.json());
+      assert.equal(discCfg.mode, 'disconnected');
+      assert.equal(discCfg.authenticated, false);
+      assert.deepEqual(discCfg.collections, []);
+      const discParse = await fetch(`${base}/api/studio/parse`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ csvText: 'a\n1' })
+      });
+      assert.equal(discParse.status, 401);
+
       // 1. Initiate OAuth -> get state cookie + redirect
       const authRes = await fetch(`${base}/api/studio/auth/webflow`, { redirect: 'manual' });
       assert.equal(authRes.status, 302);
