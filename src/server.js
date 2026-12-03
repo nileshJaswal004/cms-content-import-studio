@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -342,6 +343,10 @@ export function createStudioApp(options = {}) {
 // Start server if invoked directly
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isMain) {
+  const envPath = path.join(ROOT_DIR, '.env');
+  if (existsSync(envPath) && typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile(envPath);
+  }
   const port = Number(process.env.PORT || 3000);
   const { server, mode } = createStudioApp();
   server.listen(port, () => {
