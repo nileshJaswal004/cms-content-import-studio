@@ -1,0 +1,5 @@
+Title,URL Slug,Description,Category Slug
+Getting Started,getting-started,Updated onboarding checklist.,guides
+API Quickstart,api-quickstart,Make your first authenticated API v2 request.,guides
+Webhook Setup,webhook-setup,"Receive real-time CMS events, including retries.",guides
+Release 2.1 Notes,release-2-1-notes,Added batch validation and draft-only imports.,release-notes
