@@ -68,6 +68,7 @@ export function createStudioApp(options = {}) {
   const planStore = options.planStore || new PlanStore();
   const coordinator = options.coordinator || new ImportCoordinator();
   const jobSubscribers = new Map(); // jobId -> Set<res>
+  setInterval(() => planStore.cleanupExpired(), 5 * 60 * 1000).unref();
 
   function emitJobEvent(jobId, eventName, data) {
     const subs = jobSubscribers.get(jobId);
@@ -461,6 +462,58 @@ export function createStudioApp(options = {}) {
           assertAllowedCollection(collectionId, ctx.allowedCols);
           const schema = await ctx.cmsClient.getCollectionSchema(collectionId);
           sendJson(res, 200, { schema });
+          return;
+        }
+
+        const exportMatch = pathname.match(/^\/api\/studio\/collections\/([^/]+)\/export$/);
+        if (exportMatch && req.method === 'GET') {
+          const collectionId = decodeURIComponent(exportMatch[1]);
+          assertAllowedCollection(collectionId, ctx.allowedCols);
+          const schema = await ctx.cmsClient.getCollectionSchema(collectionId);
+          const stagedItems = await ctx.cmsClient.listStagedItems(collectionId, ctx.locale);
+
+          // Resolve Reference IDs back to slugs for round-trip CSV editing
+          const refSlugMaps = new Map();
+          for (const f of schema.fields) {
+            if (f.type === 'Reference' && f.validations?.collectionId) {
+              const refItems = await ctx.cmsClient.listLiveItems(f.validations.collectionId, ctx.locale).catch(() => []);
+              refSlugMaps.set(
+                f.slug,
+                new Map(refItems.map((i) => [i.id, i.fieldData?.slug || i.id]))
+              );
+            }
+          }
+
+          const csvEscape = (v) => {
+            const s = v === null || v === undefined ? '' : String(v);
+            return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+          };
+
+          const headers = schema.fields.map((f) => f.displayName);
+          const lines = [headers.map(csvEscape).join(',')];
+          for (const item of stagedItems) {
+            if (item.isArchived) continue;
+            const rowVals = schema.fields.map((f) => {
+              let val = item.fieldData?.[f.slug] ?? '';
+              if (f.type === 'Reference' && refSlugMaps.has(f.slug)) {
+                val = refSlugMaps.get(f.slug).get(val) ?? val;
+              } else if (f.type === 'Option' && f.validations?.options) {
+                const opt = f.validations.options.find((o) => o.id === val);
+                if (opt) val = opt.name || val;
+              }
+              return csvEscape(val);
+            });
+            lines.push(rowVals.join(','));
+          }
+
+          const csvOut = `\uFEFF${lines.join('\r\n')}\r\n`;
+          const safeSlug = (schema.slug || collectionId).replace(/[^a-z0-9-_]/gi, '-');
+          res.writeHead(200, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${safeSlug}-export.csv"`,
+            'Cache-Control': 'no-store'
+          });
+          res.end(csvOut);
           return;
         }
 

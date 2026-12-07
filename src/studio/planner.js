@@ -284,9 +284,64 @@ export async function buildImportPlan({
           categoryDisplay = { id: refItem.id, name: refName, slug: refSlug, label: formatted };
         }
         expectedRefSnapshots[refSlug] = refItem.id;
+      } else if (field.type === 'Number') {
+        if (!trimmedVal) {
+          if (field.isRequired) issues.push(`Required number field "${field.displayName}" is blank.`);
+          resolvedFieldData[field.slug] = '';
+          displayValues[field.slug] = '';
+        } else {
+          const num = Number(trimmedVal);
+          if (!Number.isFinite(num)) {
+            issues.push(`Field "${field.displayName}" must be a valid number (got "${trimmedVal}").`);
+          } else {
+            resolvedFieldData[field.slug] = num;
+            displayValues[field.slug] = String(num);
+          }
+        }
+      } else if (field.type === 'Switch') {
+        if (!trimmedVal) {
+          if (field.isRequired) issues.push(`Required switch field "${field.displayName}" is blank.`);
+          resolvedFieldData[field.slug] = '';
+          displayValues[field.slug] = '';
+        } else {
+          const lower = trimmedVal.toLowerCase();
+          if (['true', 'yes', '1'].includes(lower)) {
+            resolvedFieldData[field.slug] = true;
+            displayValues[field.slug] = 'true';
+          } else if (['false', 'no', '0'].includes(lower)) {
+            resolvedFieldData[field.slug] = false;
+            displayValues[field.slug] = 'false';
+          } else {
+            issues.push(`Switch field "${field.displayName}" must be true/false, yes/no, or 1/0 (got "${trimmedVal}").`);
+          }
+        }
+      } else if (field.type === 'Option') {
+        if (!trimmedVal) {
+          if (field.isRequired) issues.push(`Required option field "${field.displayName}" is blank.`);
+          resolvedFieldData[field.slug] = '';
+          displayValues[field.slug] = '';
+        } else {
+          const optionsList = field.validations?.options || [];
+          const match = optionsList.find(
+            (o) => o.id === trimmedVal || String(o.name || '').trim().toLowerCase() === trimmedVal.toLowerCase()
+          );
+          if (!match && optionsList.length > 0) {
+            issues.push(`Option "${trimmedVal}" is not valid for "${field.displayName}".`);
+          } else if (match) {
+            resolvedFieldData[field.slug] = match.id;
+            displayValues[field.slug] = match.name || match.id;
+          } else {
+            resolvedFieldData[field.slug] = trimmedVal;
+            displayValues[field.slug] = trimmedVal;
+          }
+        }
       } else {
         if (!trimmedVal && field.isRequired) {
           issues.push(`Required field "${field.displayName}" is blank.`);
+        } else if (trimmedVal && field.type === 'Email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedVal)) {
+          issues.push(`Field "${field.displayName}" must be a valid email address.`);
+        } else if (trimmedVal && field.type === 'Link' && !/^https?:\/\/\S+$/i.test(trimmedVal)) {
+          issues.push(`Field "${field.displayName}" must be a valid http(s) URL.`);
         }
         resolvedFieldData[field.slug] = trimmedVal;
         displayValues[field.slug] = trimmedVal;

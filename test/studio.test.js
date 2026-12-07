@@ -446,8 +446,92 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
       const sseText = await fetch(`${base}/api/studio/jobs/${jobId}/stream`).then((r) => r.text());
       assert.match(sseText, /event: done/);
       assert.match(sseText, /"created":1/);
+
+      // Export collection CSV endpoint
+      const exportRes = await fetch(`${base}/api/studio/collections/col_resources/export`);
+      assert.equal(exportRes.status, 200);
+      assert.match(exportRes.headers.get('content-type'), /text\/csv/);
+      const exportCsv = await exportRes.text();
+      assert.match(exportCsv, /getting-started/);
+      assert.match(exportCsv, /async-item/);
     } finally {
       server.close();
     }
+  });
+
+  it('validates Number, Switch, Option, Email, and Link field types', async () => {
+    const mockCms = {
+      async getCollectionSchema() {
+        return {
+          id: 'col_custom',
+          displayName: 'Custom',
+          slug: 'custom',
+          schemaVersion: '1',
+          fields: [
+            { slug: 'name', displayName: 'Name', type: 'PlainText', isRequired: true },
+            { slug: 'slug', displayName: 'Slug', type: 'PlainText', isRequired: true },
+            { slug: 'order', displayName: 'Order', type: 'Number', isRequired: false },
+            { slug: 'featured', displayName: 'Featured', type: 'Switch', isRequired: false },
+            {
+              slug: 'tier',
+              displayName: 'Tier',
+              type: 'Option',
+              isRequired: false,
+              validations: { options: [{ id: 'opt_pro', name: 'Pro' }] }
+            },
+            { slug: 'contact', displayName: 'Contact', type: 'Email', isRequired: false },
+            { slug: 'website', displayName: 'Website', type: 'Link', isRequired: false }
+          ]
+        };
+      },
+      async listStagedItems() {
+        return [];
+      },
+      async listLiveItems() {
+        return [];
+      }
+    };
+
+    const mapping = {
+      name: 'Name',
+      slug: 'Slug',
+      order: 'Order',
+      featured: 'Featured',
+      tier: 'Tier',
+      contact: 'Contact',
+      website: 'Website'
+    };
+
+    const validCsv = parseCsv(
+      'Name,Slug,Order,Featured,Tier,Contact,Website\n' +
+        'Valid,valid-item,42,yes,Pro,hi@example.com,https://example.com'
+    );
+    const okPlan = await buildImportPlan({
+      cmsClient: mockCms,
+      collectionId: 'col_custom',
+      locale: 'en',
+      parsedCsv: validCsv,
+      mapping,
+      actor: 'tester'
+    });
+    assert.equal(okPlan.counts.create, 1);
+    assert.equal(okPlan.rows[0].patchFieldData.order, 42);
+    assert.equal(okPlan.rows[0].patchFieldData.featured, true);
+    assert.equal(okPlan.rows[0].patchFieldData.tier, 'opt_pro');
+
+    const badCsv = parseCsv(
+      'Name,Slug,Order,Featured,Tier,Contact,Website\n' +
+        'Bad,bad-item,not-a-num,maybe,Enterprise,bad-email,ftp://invalid'
+    );
+    const badPlan = await buildImportPlan({
+      cmsClient: mockCms,
+      collectionId: 'col_custom',
+      locale: 'en',
+      parsedCsv: badCsv,
+      mapping,
+      actor: 'tester'
+    });
+    assert.equal(badPlan.counts.conflict, 1);
+    assert.equal(badPlan.rows[0].issues.length, 5);
   });
 });

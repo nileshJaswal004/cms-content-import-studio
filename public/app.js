@@ -35,6 +35,7 @@ const els = {
   globalAlertMsg: document.getElementById('global-alert-message'),
   globalAlertAction: document.getElementById('global-alert-action'),
   selectCollection: document.getElementById('select-collection'),
+  btnExportCollection: document.getElementById('btn-export-collection'),
   localeHelper: document.getElementById('locale-helper'),
   dropzone: document.getElementById('dropzone'),
   fileInput: document.getElementById('file-input'),
@@ -73,6 +74,7 @@ const els = {
   btnPreviewLoadMore: document.getElementById('btn-preview-load-more'),
   btnBackToMap: document.getElementById('btn-back-to-map'),
   btnCommitImport: document.getElementById('btn-commit-import'),
+  btnDownloadConflicts: document.getElementById('btn-download-conflicts'),
   staleAlertTitle: document.getElementById('stale-alert-title'),
   staleAlertMessage: document.getElementById('stale-alert-message'),
   btnRegeneratePreview: document.getElementById('btn-regenerate-preview'),
@@ -87,6 +89,7 @@ const els = {
   resultsShowingCount: document.getElementById('results-showing-count'),
   btnResultsLoadMore: document.getElementById('btn-results-load-more'),
   linkWebflowCms: document.getElementById('link-webflow-cms'),
+  btnDownloadAudit: document.getElementById('btn-download-audit'),
   btnReviewRemaining: document.getElementById('btn-review-remaining'),
   btnNewImport: document.getElementById('btn-new-import'),
   modalConnect: document.getElementById('modal-connect'),
@@ -464,14 +467,17 @@ function renderPreviewStep() {
     els.previewStatusBanner.className = 'status-banner error';
     els.previewStatusBanner.textContent = `Import disabled: resolve ${plan.counts.conflict} conflict(s) in your CSV or mapping and generate a fresh preview.`;
     els.btnCommitImport.disabled = true;
+    els.btnDownloadConflicts.hidden = false;
   } else if (actionable === 0) {
     els.previewStatusBanner.hidden = false;
     els.previewStatusBanner.className = 'status-banner warn';
     els.previewStatusBanner.textContent = 'Nothing to import: every row is already unchanged in staged CMS.';
     els.btnCommitImport.disabled = true;
+    els.btnDownloadConflicts.hidden = true;
   } else {
     els.previewStatusBanner.hidden = true;
     els.btnCommitImport.disabled = false;
+    els.btnDownloadConflicts.hidden = true;
   }
 
   const q = state.searchQuery.trim().toLowerCase();
@@ -821,7 +827,49 @@ els.selectSite.addEventListener('change', async () => {
       method: 'POST',
       body: JSON.stringify({ siteId: els.selectSite.value })
     });
-    await els.btnHistory.addEventListener('click', async () => {
+    await function downloadCsvFile(filename, headers, rows) {
+  const esc = (v) => {
+    const s = v === null || v === undefined ? '' : String(v);
+    return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  };
+  const lines = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))];
+  const blob = new Blob([`\uFEFF${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+els.btnExportCollection.addEventListener('click', () => {
+  const colId = els.selectCollection.value;
+  if (!colId) return;
+  window.location.href = `/api/studio/collections/${encodeURIComponent(colId)}/export`;
+});
+
+els.btnDownloadConflicts.addEventListener('click', () => {
+  if (!state.plan) return;
+  const conflicts = state.plan.rows.filter((r) => r.classification === 'Conflict');
+  downloadCsvFile(
+    'import-conflicts.csv',
+    ['Row', 'Name', 'Slug', 'Issues'],
+    conflicts.map((r) => [r.rowNumber, r.name || '', r.slug || '', r.issues.join(' | ')])
+  );
+});
+
+els.btnDownloadAudit.addEventListener('click', () => {
+  if (!state.job) return;
+  downloadCsvFile(
+    `${state.job.jobId}-audit.csv`,
+    ['Row', 'Operation ID', 'Slug', 'Action', 'Outcome', 'Item ID', 'Details'],
+    state.job.ledger.map((e) => [e.rowNumber, e.operationId, e.slug, e.action, e.outcome, e.itemId || '', e.error || 'OK'])
+  );
+});
+
+els.btnHistory.addEventListener('click', async () => {
   try {
     const data = await api('/api/studio/jobs');
     const jobs = data.jobs || [];
@@ -829,17 +877,40 @@ els.selectSite.addEventListener('change', async () => {
       els.historyList.innerHTML = '<div class="row-card"><div class="row-card-main"><p class="row-card-title">No import jobs yet</p><p class="row-card-detail">Completed staged draft imports in this session will appear here.</p></div></div>';
     } else {
       els.historyList.innerHTML = jobs
-        .map(
-          (j) => `<div class="row-card">
+        .map((j) => {
+          const ledgerHtml = (j.ledger || [])
+            .slice(0, 50)
+            .map(
+              (e) => `<div class="history-ledger-row"><span>Row ${e.rowNumber} · <code>${escapeHtml(e.slug)}</code></span><span>${escapeHtml(e.action)} (${escapeHtml(e.outcome)})</span></div>`
+            )
+            .join('');
+          return `<div class="row-card history-card" data-job-id="${escapeHtml(j.jobId)}" tabindex="0" role="button" aria-expanded="false">
             <div class="row-card-main">
               <p class="row-card-title">${escapeHtml(j.collectionName)} (${escapeHtml(j.jobId)})</p>
-              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()}</p>
+              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()} · Click to view rows</p>
               <p class="row-card-detail">Created: ${j.summary.created} · Updated: ${j.summary.updated} · Skipped: ${j.summary.skipped} · Failed: ${j.summary.failed + j.summary.uncertain}</p>
+              <div class="history-ledger" hidden>${ledgerHtml}</div>
             </div>
             <span class="badge ${j.status === 'completed' ? 'badge-create' : 'badge-conflict'}">${escapeHtml(j.status)}</span>
-          </div>`
-        )
+          </div>`;
+        })
         .join('');
+
+      els.historyList.querySelectorAll('.history-card').forEach((card) => {
+        const toggle = () => {
+          const ledger = card.querySelector('.history-ledger');
+          if (!ledger) return;
+          ledger.hidden = !ledger.hidden;
+          card.setAttribute('aria-expanded', String(!ledger.hidden));
+        };
+        card.addEventListener('click', toggle);
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggle();
+          }
+        });
+      });
     }
     setStep('history');
   } catch (err) {
@@ -861,7 +932,49 @@ init();
 els.btnDisconnectWebflow.addEventListener('click', async () => {
   try {
     await api('/api/studio/auth/logout', { method: 'POST' });
-    await els.btnHistory.addEventListener('click', async () => {
+    await function downloadCsvFile(filename, headers, rows) {
+  const esc = (v) => {
+    const s = v === null || v === undefined ? '' : String(v);
+    return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  };
+  const lines = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))];
+  const blob = new Blob([`\uFEFF${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+els.btnExportCollection.addEventListener('click', () => {
+  const colId = els.selectCollection.value;
+  if (!colId) return;
+  window.location.href = `/api/studio/collections/${encodeURIComponent(colId)}/export`;
+});
+
+els.btnDownloadConflicts.addEventListener('click', () => {
+  if (!state.plan) return;
+  const conflicts = state.plan.rows.filter((r) => r.classification === 'Conflict');
+  downloadCsvFile(
+    'import-conflicts.csv',
+    ['Row', 'Name', 'Slug', 'Issues'],
+    conflicts.map((r) => [r.rowNumber, r.name || '', r.slug || '', r.issues.join(' | ')])
+  );
+});
+
+els.btnDownloadAudit.addEventListener('click', () => {
+  if (!state.job) return;
+  downloadCsvFile(
+    `${state.job.jobId}-audit.csv`,
+    ['Row', 'Operation ID', 'Slug', 'Action', 'Outcome', 'Item ID', 'Details'],
+    state.job.ledger.map((e) => [e.rowNumber, e.operationId, e.slug, e.action, e.outcome, e.itemId || '', e.error || 'OK'])
+  );
+});
+
+els.btnHistory.addEventListener('click', async () => {
   try {
     const data = await api('/api/studio/jobs');
     const jobs = data.jobs || [];
@@ -869,17 +982,40 @@ els.btnDisconnectWebflow.addEventListener('click', async () => {
       els.historyList.innerHTML = '<div class="row-card"><div class="row-card-main"><p class="row-card-title">No import jobs yet</p><p class="row-card-detail">Completed staged draft imports in this session will appear here.</p></div></div>';
     } else {
       els.historyList.innerHTML = jobs
-        .map(
-          (j) => `<div class="row-card">
+        .map((j) => {
+          const ledgerHtml = (j.ledger || [])
+            .slice(0, 50)
+            .map(
+              (e) => `<div class="history-ledger-row"><span>Row ${e.rowNumber} · <code>${escapeHtml(e.slug)}</code></span><span>${escapeHtml(e.action)} (${escapeHtml(e.outcome)})</span></div>`
+            )
+            .join('');
+          return `<div class="row-card history-card" data-job-id="${escapeHtml(j.jobId)}" tabindex="0" role="button" aria-expanded="false">
             <div class="row-card-main">
               <p class="row-card-title">${escapeHtml(j.collectionName)} (${escapeHtml(j.jobId)})</p>
-              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()}</p>
+              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()} · Click to view rows</p>
               <p class="row-card-detail">Created: ${j.summary.created} · Updated: ${j.summary.updated} · Skipped: ${j.summary.skipped} · Failed: ${j.summary.failed + j.summary.uncertain}</p>
+              <div class="history-ledger" hidden>${ledgerHtml}</div>
             </div>
             <span class="badge ${j.status === 'completed' ? 'badge-create' : 'badge-conflict'}">${escapeHtml(j.status)}</span>
-          </div>`
-        )
+          </div>`;
+        })
         .join('');
+
+      els.historyList.querySelectorAll('.history-card').forEach((card) => {
+        const toggle = () => {
+          const ledger = card.querySelector('.history-ledger');
+          if (!ledger) return;
+          ledger.hidden = !ledger.hidden;
+          card.setAttribute('aria-expanded', String(!ledger.hidden));
+        };
+        card.addEventListener('click', toggle);
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggle();
+          }
+        });
+      });
     }
     setStep('history');
   } catch (err) {
@@ -948,7 +1084,49 @@ els.formConnectToken.addEventListener('submit', async (e) => {
       body: JSON.stringify({ token: els.inputWebflowToken.value })
     });
     closeConnectModal();
-    await els.btnHistory.addEventListener('click', async () => {
+    await function downloadCsvFile(filename, headers, rows) {
+  const esc = (v) => {
+    const s = v === null || v === undefined ? '' : String(v);
+    return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  };
+  const lines = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))];
+  const blob = new Blob([`\uFEFF${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+els.btnExportCollection.addEventListener('click', () => {
+  const colId = els.selectCollection.value;
+  if (!colId) return;
+  window.location.href = `/api/studio/collections/${encodeURIComponent(colId)}/export`;
+});
+
+els.btnDownloadConflicts.addEventListener('click', () => {
+  if (!state.plan) return;
+  const conflicts = state.plan.rows.filter((r) => r.classification === 'Conflict');
+  downloadCsvFile(
+    'import-conflicts.csv',
+    ['Row', 'Name', 'Slug', 'Issues'],
+    conflicts.map((r) => [r.rowNumber, r.name || '', r.slug || '', r.issues.join(' | ')])
+  );
+});
+
+els.btnDownloadAudit.addEventListener('click', () => {
+  if (!state.job) return;
+  downloadCsvFile(
+    `${state.job.jobId}-audit.csv`,
+    ['Row', 'Operation ID', 'Slug', 'Action', 'Outcome', 'Item ID', 'Details'],
+    state.job.ledger.map((e) => [e.rowNumber, e.operationId, e.slug, e.action, e.outcome, e.itemId || '', e.error || 'OK'])
+  );
+});
+
+els.btnHistory.addEventListener('click', async () => {
   try {
     const data = await api('/api/studio/jobs');
     const jobs = data.jobs || [];
@@ -956,17 +1134,40 @@ els.formConnectToken.addEventListener('submit', async (e) => {
       els.historyList.innerHTML = '<div class="row-card"><div class="row-card-main"><p class="row-card-title">No import jobs yet</p><p class="row-card-detail">Completed staged draft imports in this session will appear here.</p></div></div>';
     } else {
       els.historyList.innerHTML = jobs
-        .map(
-          (j) => `<div class="row-card">
+        .map((j) => {
+          const ledgerHtml = (j.ledger || [])
+            .slice(0, 50)
+            .map(
+              (e) => `<div class="history-ledger-row"><span>Row ${e.rowNumber} · <code>${escapeHtml(e.slug)}</code></span><span>${escapeHtml(e.action)} (${escapeHtml(e.outcome)})</span></div>`
+            )
+            .join('');
+          return `<div class="row-card history-card" data-job-id="${escapeHtml(j.jobId)}" tabindex="0" role="button" aria-expanded="false">
             <div class="row-card-main">
               <p class="row-card-title">${escapeHtml(j.collectionName)} (${escapeHtml(j.jobId)})</p>
-              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()}</p>
+              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()} · Click to view rows</p>
               <p class="row-card-detail">Created: ${j.summary.created} · Updated: ${j.summary.updated} · Skipped: ${j.summary.skipped} · Failed: ${j.summary.failed + j.summary.uncertain}</p>
+              <div class="history-ledger" hidden>${ledgerHtml}</div>
             </div>
             <span class="badge ${j.status === 'completed' ? 'badge-create' : 'badge-conflict'}">${escapeHtml(j.status)}</span>
-          </div>`
-        )
+          </div>`;
+        })
         .join('');
+
+      els.historyList.querySelectorAll('.history-card').forEach((card) => {
+        const toggle = () => {
+          const ledger = card.querySelector('.history-ledger');
+          if (!ledger) return;
+          ledger.hidden = !ledger.hidden;
+          card.setAttribute('aria-expanded', String(!ledger.hidden));
+        };
+        card.addEventListener('click', toggle);
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggle();
+          }
+        });
+      });
     }
     setStep('history');
   } catch (err) {
@@ -1007,6 +1208,48 @@ if ('IntersectionObserver' in window) {
   resultsObserver.observe(els.resultsLoadMoreWrap);
 }
 
+function downloadCsvFile(filename, headers, rows) {
+  const esc = (v) => {
+    const s = v === null || v === undefined ? '' : String(v);
+    return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  };
+  const lines = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))];
+  const blob = new Blob([`\uFEFF${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+els.btnExportCollection.addEventListener('click', () => {
+  const colId = els.selectCollection.value;
+  if (!colId) return;
+  window.location.href = `/api/studio/collections/${encodeURIComponent(colId)}/export`;
+});
+
+els.btnDownloadConflicts.addEventListener('click', () => {
+  if (!state.plan) return;
+  const conflicts = state.plan.rows.filter((r) => r.classification === 'Conflict');
+  downloadCsvFile(
+    'import-conflicts.csv',
+    ['Row', 'Name', 'Slug', 'Issues'],
+    conflicts.map((r) => [r.rowNumber, r.name || '', r.slug || '', r.issues.join(' | ')])
+  );
+});
+
+els.btnDownloadAudit.addEventListener('click', () => {
+  if (!state.job) return;
+  downloadCsvFile(
+    `${state.job.jobId}-audit.csv`,
+    ['Row', 'Operation ID', 'Slug', 'Action', 'Outcome', 'Item ID', 'Details'],
+    state.job.ledger.map((e) => [e.rowNumber, e.operationId, e.slug, e.action, e.outcome, e.itemId || '', e.error || 'OK'])
+  );
+});
+
 els.btnHistory.addEventListener('click', async () => {
   try {
     const data = await api('/api/studio/jobs');
@@ -1015,17 +1258,40 @@ els.btnHistory.addEventListener('click', async () => {
       els.historyList.innerHTML = '<div class="row-card"><div class="row-card-main"><p class="row-card-title">No import jobs yet</p><p class="row-card-detail">Completed staged draft imports in this session will appear here.</p></div></div>';
     } else {
       els.historyList.innerHTML = jobs
-        .map(
-          (j) => `<div class="row-card">
+        .map((j) => {
+          const ledgerHtml = (j.ledger || [])
+            .slice(0, 50)
+            .map(
+              (e) => `<div class="history-ledger-row"><span>Row ${e.rowNumber} · <code>${escapeHtml(e.slug)}</code></span><span>${escapeHtml(e.action)} (${escapeHtml(e.outcome)})</span></div>`
+            )
+            .join('');
+          return `<div class="row-card history-card" data-job-id="${escapeHtml(j.jobId)}" tabindex="0" role="button" aria-expanded="false">
             <div class="row-card-main">
               <p class="row-card-title">${escapeHtml(j.collectionName)} (${escapeHtml(j.jobId)})</p>
-              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()}</p>
+              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()} · Click to view rows</p>
               <p class="row-card-detail">Created: ${j.summary.created} · Updated: ${j.summary.updated} · Skipped: ${j.summary.skipped} · Failed: ${j.summary.failed + j.summary.uncertain}</p>
+              <div class="history-ledger" hidden>${ledgerHtml}</div>
             </div>
             <span class="badge ${j.status === 'completed' ? 'badge-create' : 'badge-conflict'}">${escapeHtml(j.status)}</span>
-          </div>`
-        )
+          </div>`;
+        })
         .join('');
+
+      els.historyList.querySelectorAll('.history-card').forEach((card) => {
+        const toggle = () => {
+          const ledger = card.querySelector('.history-ledger');
+          if (!ledger) return;
+          ledger.hidden = !ledger.hidden;
+          card.setAttribute('aria-expanded', String(!ledger.hidden));
+        };
+        card.addEventListener('click', toggle);
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggle();
+          }
+        });
+      });
     }
     setStep('history');
   } catch (err) {
