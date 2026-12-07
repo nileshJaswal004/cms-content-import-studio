@@ -122,7 +122,10 @@ const els = {
   inputFieldHelp: document.getElementById('input-field-help'),
   inputFieldRequired: document.getElementById('input-field-required'),
   createFieldError: document.getElementById('create-field-error'),
-  btnSubmitCreateField: document.getElementById('btn-submit-create-field')
+  btnSubmitCreateField: document.getElementById('btn-submit-create-field'),
+  suggestedFieldsWrap: document.getElementById('suggested-fields-wrap'),
+  suggestedFieldsCount: document.getElementById('suggested-fields-count'),
+  suggestedFieldsList: document.getElementById('suggested-fields-list')
 };
 
 function announce(msg) {
@@ -356,6 +359,7 @@ function renderMappingStep(totalRows = state.totalRows || 0) {
     select.addEventListener('change', async () => {
       state.mapping[field.slug] = select.value;
       validateMappingClient();
+      renderSuggestedFields();
       if (state.plan) {
         await api(`/api/studio/plans/${encodeURIComponent(state.plan.planId)}/invalidate`, { method: 'POST' }).catch(() => {});
         state.plan = null;
@@ -368,6 +372,7 @@ function renderMappingStep(totalRows = state.totalRows || 0) {
   }
 
   validateMappingClient();
+  renderSuggestedFields();
 
   const thead = `<thead><tr><th>#</th>${state.headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>`;
   const tbody = `<tbody>${state.sampleRows
@@ -1151,12 +1156,12 @@ function syncCreateFieldTypeUI() {
   els.groupFieldRef.hidden = type !== 'Reference' && type !== 'MultiReference';
 }
 
-function openCreateFieldModal() {
+function openCreateFieldModal(prefill = null) {
   if (!state.collectionId) return;
   createFieldCsvManuallyPicked = false;
   els.createFieldError.hidden = true;
   els.formCreateField.reset();
-  els.selectFieldType.value = 'PlainText';
+  els.selectFieldType.value = prefill?.type || 'PlainText';
   syncCreateFieldTypeUI();
 
   // Populate target collections for Reference/MultiReference
@@ -1182,8 +1187,156 @@ function openCreateFieldModal() {
     els.selectFieldCsvCol.appendChild(opt);
   }
 
+  if (prefill?.displayName) {
+    els.inputFieldName.value = prefill.displayName;
+  }
+  if (prefill?.csvCol) {
+    els.selectFieldCsvCol.value = prefill.csvCol;
+    createFieldCsvManuallyPicked = true;
+  }
+
   els.modalCreateField.hidden = false;
   els.inputFieldName.focus();
+}
+
+const WEBFLOW_EXPORT_META_COLS = new Set([
+  'collection id',
+  'locale id',
+  'item id',
+  'archived',
+  'draft',
+  'created on',
+  'updated on',
+  'published on'
+]);
+
+const SUGGESTED_FIELD_TYPES = [
+  ['PlainText', 'Plain text'],
+  ['RichText', 'Rich text'],
+  ['Image', 'Image URL'],
+  ['Link', 'Link'],
+  ['Number', 'Number'],
+  ['Switch', 'Switch'],
+  ['DateTime', 'Date/Time'],
+  ['Email', 'Email'],
+  ['Phone', 'Phone'],
+  ['Color', 'Color'],
+  ['VideoLink', 'Video link'],
+  ['MultiImage', 'Multi-image'],
+  ['Option', 'Option…'],
+  ['Reference', 'Reference…'],
+  ['MultiReference', 'Multi-ref…']
+];
+
+function inferFieldType(header, sampleRows) {
+  const vals = (sampleRows || [])
+    .map((r) => String(r.values?.[header] ?? '').trim())
+    .filter(Boolean);
+  const h = header.toLowerCase();
+
+  if (vals.some((v) => /<[a-z][\s\S]*>/i.test(v))) return 'RichText';
+  if (
+    vals.some((v) => /^https?:\/\/.*\.(png|jpe?g|gif|webp|svg|avif)(\?.*)?$/i.test(v)) ||
+    (/\b(image|img|thumbnail|avatar|cover|photo|banner|icon)\b/.test(h) && vals.some((v) => /^https?:\/\//i.test(v)))
+  ) {
+    return 'Image';
+  }
+  if (vals.length && vals.every((v) => /^\S+@\S+\.\S+$/.test(v))) return 'Email';
+  if (vals.length && vals.every((v) => /^https?:\/\/\S+$/i.test(v))) return 'Link';
+  if (vals.length && vals.every((v) => /^#[0-9a-f]{3,8}$/i.test(v))) return 'Color';
+  if (vals.length && vals.every((v) => /^(true|false|yes|no)$/i.test(v))) return 'Switch';
+  if (vals.length && vals.every((v) => /^-?\d+(\.\d+)?$/.test(v))) return 'Number';
+  if (
+    vals.length &&
+    (vals.every((v) => /^\d{4}-\d{2}-\d{2}/.test(v)) ||
+      (/\b(date|time|published|created|updated)\b/.test(h) && vals.every((v) => !Number.isNaN(Date.parse(v)))))
+  ) {
+    return 'DateTime';
+  }
+  return 'PlainText';
+}
+
+function renderSuggestedFields() {
+  if (!els.suggestedFieldsWrap || !els.suggestedFieldsList) return;
+  const mappedCols = new Set(
+    Object.values(state.mapping || {})
+      .map((v) => (v || '').trim())
+      .filter(Boolean)
+  );
+
+  const unmapped = (state.headers || []).filter(
+    (h) => !mappedCols.has(h) && !WEBFLOW_EXPORT_META_COLS.has(h.trim().toLowerCase())
+  );
+
+  if (unmapped.length === 0) {
+    els.suggestedFieldsWrap.hidden = true;
+    els.suggestedFieldsList.innerHTML = '';
+    return;
+  }
+
+  els.suggestedFieldsWrap.hidden = false;
+  els.suggestedFieldsCount.textContent = `${unmapped.length} unmapped`;
+  els.suggestedFieldsList.innerHTML = '';
+
+  for (const col of unmapped) {
+    const row = document.createElement('div');
+    row.className = 'suggested-field-row';
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'suggested-field-name';
+    nameEl.textContent = col;
+    nameEl.title = col;
+
+    const typeSel = document.createElement('select');
+    typeSel.className = 'suggested-type-select';
+    typeSel.setAttribute('aria-label', `Field type for ${col}`);
+    const inferred = inferFieldType(col, state.sampleRows);
+    for (const [val, label] of SUGGESTED_FIELD_TYPES) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      if (val === inferred) opt.selected = true;
+      typeSel.appendChild(opt);
+    }
+
+    const createBtn = document.createElement('button');
+    createBtn.type = 'button';
+    createBtn.className = 'btn btn-secondary btn-sm';
+    createBtn.textContent = '+ Create';
+    createBtn.addEventListener('click', async () => {
+      const type = typeSel.value;
+      if (type === 'Option' || type === 'Reference' || type === 'MultiReference') {
+        openCreateFieldModal({ displayName: col, type, csvCol: col });
+        return;
+      }
+      createBtn.disabled = true;
+      createBtn.textContent = 'Creating…';
+      try {
+        const data = await api(`/api/studio/collections/${encodeURIComponent(state.collectionId)}/fields`, {
+          method: 'POST',
+          body: JSON.stringify({ displayName: col, type, isRequired: false })
+        });
+        state.schema = data.schema;
+        state.mapping[data.field.slug] = col;
+        saveMapping(state.config?.siteId, state.collectionId, state.mapping);
+        if (state.plan) {
+          await api(`/api/studio/plans/${encodeURIComponent(state.plan.planId)}/invalidate`, { method: 'POST' }).catch(() => {});
+          state.plan = null;
+        }
+        renderMappingStep();
+        announce(`Created field "${data.field.displayName}" (${type}) and mapped to "${col}".`);
+      } catch (err) {
+        showAlert('Could not create field', err.message);
+        createBtn.disabled = false;
+        createBtn.textContent = '+ Create';
+      }
+    });
+
+    row.appendChild(nameEl);
+    row.appendChild(typeSel);
+    row.appendChild(createBtn);
+    els.suggestedFieldsList.appendChild(row);
+  }
 }
 
 function closeCreateFieldModal() {
@@ -1191,7 +1344,7 @@ function closeCreateFieldModal() {
   els.createFieldError.hidden = true;
 }
 
-els.btnOpenCreateField?.addEventListener('click', openCreateFieldModal);
+els.btnOpenCreateField?.addEventListener('click', () => openCreateFieldModal());
 els.btnCloseCreateField?.addEventListener('click', closeCreateFieldModal);
 els.modalCreateField?.addEventListener('click', (e) => {
   if (e.target === els.modalCreateField) closeCreateFieldModal();

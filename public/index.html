@@ -121,14 +121,19 @@
 
         <div class="mapping-layout">
           <div>
-            <div class="section-header-row">
-              <div>
-                <h3 class="section-subtitle" style="margin-bottom: 2px">Field mapping</h3>
-                <p class="muted text-sm" style="margin-top: 0">One source column per CMS field. Required fields must be mapped.</p>
-              </div>
-              <button id="btn-open-create-field" type="button" class="btn btn-secondary btn-sm">+ New CMS field</button>
-            </div>
+            <h3 class="section-subtitle">Field mapping</h3>
+            <p class="muted text-sm">One source column per CMS field. Required fields must be mapped.</p>
             <div id="mapping-rows" class="mapping-list"></div>
+            <button id="btn-open-create-field" type="button" class="btn-add-field">
+              + Add new CMS field
+            </button>
+            <div id="suggested-fields-wrap" class="suggested-fields-box" hidden>
+              <div class="suggested-fields-head">
+                <span class="suggested-fields-title">Suggested fields from unmapped CSV columns</span>
+                <span id="suggested-fields-count" class="muted text-sm"></span>
+              </div>
+              <div id="suggested-fields-list" class="suggested-fields-list"></div>
+            </div>
           </div>
 
           <div>
