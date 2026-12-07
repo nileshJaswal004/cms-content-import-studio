@@ -437,7 +437,7 @@ body {
 }
 .mapping-layout > * { min-width: 0; }
 
-.mapping-list { display: flex; flex-direction: column; gap: 10px; }
+.mapping-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 .btn-add-field {
   margin-top: 10px;
   width: 100%;
