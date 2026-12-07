@@ -25,7 +25,9 @@ const els = {
   selectSite: document.getElementById('select-site'),
   modeBadge: document.getElementById('mode-badge'),
   btnHistory: document.getElementById('btn-history'),
+  connectMenu: document.getElementById('connect-menu'),
   btnConnectWebflow: document.getElementById('btn-connect-webflow'),
+  btnConnectTokenMenu: document.getElementById('btn-connect-token-menu'),
   accountMenu: document.getElementById('account-menu'),
   btnSwitchOAuth: document.getElementById('btn-switch-oauth'),
   btnUseToken: document.getElementById('btn-use-token'),
@@ -183,8 +185,9 @@ async function init() {
       els.modeBadge.textContent = 'Disconnected';
       els.modeBadge.className = 'badge badge-conflict';
       els.btnHistory.hidden = true;
-      els.btnConnectWebflow.hidden = false;
-      els.btnConnectWebflow.textContent = 'Connect Webflow';
+      els.connectMenu.hidden = false;
+      els.connectMenu.open = false;
+      els.btnConnectWebflow.hidden = !cfg.oauthConfigured;
       els.accountMenu.hidden = true;
       els.accountMenu.open = false;
       els.selectSite.hidden = true;
@@ -202,7 +205,9 @@ async function init() {
     els.localeHelper.textContent = `Primary locale · ${cfg.mode === 'webflow' ? 'Live' : 'Sandbox'}`;
     els.btnHistory.hidden = false;
 
-    els.btnConnectWebflow.hidden = cfg.authenticated;
+    els.connectMenu.hidden = cfg.authenticated;
+    els.connectMenu.open = false;
+    els.btnConnectWebflow.hidden = !cfg.oauthConfigured;
     els.accountMenu.hidden = !cfg.authenticated;
     els.accountMenu.open = false;
     els.btnSwitchOAuth.hidden = !cfg.oauthConfigured;
@@ -815,6 +820,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!els.modalConnect.hidden) closeConnectModal();
     if (els.accountMenu.open) els.accountMenu.open = false;
+    if (els.connectMenu.open) els.connectMenu.open = false;
   }
 });
 
@@ -1054,7 +1060,14 @@ function handleConnectClick() {
   openTokenModal();
 }
 
-els.btnConnectWebflow.addEventListener('click', handleConnectClick);
+els.btnConnectWebflow.addEventListener('click', () => {
+  els.connectMenu.open = false;
+  handleConnectClick();
+});
+els.btnConnectTokenMenu.addEventListener('click', () => {
+  els.connectMenu.open = false;
+  openTokenModal();
+});
 els.btnConnectCta.addEventListener('click', handleConnectClick);
 els.btnSwitchOAuth.addEventListener('click', () => {
   els.accountMenu.open = false;
@@ -1068,6 +1081,9 @@ els.btnUseTokenCta.addEventListener('click', openTokenModal);
 document.addEventListener('click', (e) => {
   if (els.accountMenu.open && !els.accountMenu.contains(e.target)) {
     els.accountMenu.open = false;
+  }
+  if (els.connectMenu.open && !els.connectMenu.contains(e.target)) {
+    els.connectMenu.open = false;
   }
 });
 
