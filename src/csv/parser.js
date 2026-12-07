@@ -1,5 +1,5 @@
-export const DEFAULT_MAX_BYTES = 2 * 1024 * 1024; // 2 MB
-export const DEFAULT_MAX_ROWS = 1000;
+export const DEFAULT_MAX_BYTES = Number(process.env.MAX_CSV_MB || 10) * 1024 * 1024; // 10 MB default
+export const DEFAULT_MAX_ROWS = Number(process.env.MAX_CSV_ROWS || 1000);
 
 export class CsvParseError extends Error {
   constructor(message, code = 'CSV_PARSE_ERROR', details = {}) {

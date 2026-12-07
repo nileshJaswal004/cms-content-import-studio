@@ -158,7 +158,7 @@ export function createStudioApp(options = {}) {
     }
   }
 
-  async function readJsonBody(req, limitBytes = maxBytes + 512 * 1024) {
+  async function readJsonBody(req, limitBytes = maxBytes * 2 + 1024 * 1024) {
     const chunks = [];
     let total = 0;
     for await (const chunk of req) {

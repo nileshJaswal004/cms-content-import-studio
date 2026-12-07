@@ -44,6 +44,7 @@ const els = {
   btnExportCollection: document.getElementById('btn-export-collection'),
   localeHelper: document.getElementById('locale-helper'),
   dropzone: document.getElementById('dropzone'),
+  uploadLimitsText: document.getElementById('upload-limits-text'),
   fileInput: document.getElementById('file-input'),
   btnBrowseFile: document.getElementById('btn-browse-file'),
   panelDisconnected: document.getElementById('panel-disconnected'),
@@ -209,6 +210,10 @@ async function init() {
     els.modeBadge.textContent = cfg.mode === 'webflow' ? 'Connected · Live' : 'Local Sandbox';
     els.modeBadge.className = cfg.mode === 'webflow' ? 'badge badge-create' : 'badge badge-neutral';
     els.localeHelper.textContent = `Primary locale · ${cfg.mode === 'webflow' ? 'Live' : 'Sandbox'}`;
+    if (cfg.limits && els.uploadLimitsText) {
+      const mb = Math.round(cfg.limits.maxBytes / (1024 * 1024));
+      els.uploadLimitsText.textContent = `UTF-8 CSV · Up to ${mb} MB and ${cfg.limits.maxRows.toLocaleString()} records`;
+    }
     els.btnHistory.hidden = false;
 
     els.connectMenu.hidden = cfg.authenticated;
