@@ -125,6 +125,7 @@
           <button id="btn-generate-preview" type="button" class="btn btn-primary">
             Generate preview
           </button>
+          <span id="mapping-validation-hint" class="muted text-sm" role="status"></span>
         </div>
       </section>
 
@@ -161,7 +162,10 @@
             <strong id="preview-filename"></strong>
             <div id="preview-file-meta" class="muted text-sm"></div>
           </div>
-          <button id="btn-show-all-filter" type="button" class="btn btn-ghost btn-sm" hidden>Show all</button>
+          <div class="preview-tools">
+            <input id="input-preview-search" type="search" class="input input-compact" placeholder="Search title or slug…" aria-label="Search preview rows by title or slug" />
+            <button id="btn-show-all-filter" type="button" class="btn btn-ghost btn-sm" hidden>Show all</button>
+          </div>
         </div>
 
         <div id="preview-status-banner" class="status-banner" hidden></div>

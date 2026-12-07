@@ -12,6 +12,7 @@ const state = {
   mapping: {},
   plan: null,
   filter: 'All',
+  searchQuery: '',
   previewVisibleRows: [],
   previewRenderedCount: 0,
   job: null,
@@ -58,9 +59,11 @@ const els = {
   sampleTable: document.getElementById('sample-table'),
   btnChangeFile: document.getElementById('btn-change-file'),
   btnGeneratePreview: document.getElementById('btn-generate-preview'),
+  mappingValidationHint: document.getElementById('mapping-validation-hint'),
   previewSubtitle: document.getElementById('preview-subtitle'),
   previewFilename: document.getElementById('preview-filename'),
   previewFileMeta: document.getElementById('preview-file-meta'),
+  inputPreviewSearch: document.getElementById('input-preview-search'),
   btnShowAllFilter: document.getElementById('btn-show-all-filter'),
   previewStatusBanner: document.getElementById('preview-status-banner'),
   previewScrollBox: document.getElementById('preview-scroll-box'),
@@ -234,6 +237,8 @@ async function init() {
 
 async function handleCsvInput(filename, csvText) {
   clearAlert();
+  els.btnBrowseFile.disabled = true;
+  els.btnBrowseFile.textContent = 'Parsing CSV…';
   try {
     state.collectionId = els.selectCollection.value;
     const data = await api('/api/studio/parse', {
@@ -262,6 +267,9 @@ async function handleCsvInput(filename, csvText) {
     announce(`Parsed ${data.filename} with ${data.totalRows} data rows.`);
   } catch (err) {
     showAlert('CSV could not be read', err.message);
+  } finally {
+    els.btnBrowseFile.disabled = false;
+    els.btnBrowseFile.textContent = 'Browse CSV file';
   }
 }
 
@@ -297,6 +305,7 @@ function renderMappingStep(totalRows) {
 
     select.addEventListener('change', async () => {
       state.mapping[field.slug] = select.value;
+      validateMappingClient();
       if (state.plan) {
         await api(`/api/studio/plans/${encodeURIComponent(state.plan.planId)}/invalidate`, { method: 'POST' }).catch(() => {});
         state.plan = null;
@@ -307,6 +316,8 @@ function renderMappingStep(totalRows) {
     row.appendChild(select);
     els.mappingRows.appendChild(row);
   }
+
+  validateMappingClient();
 
   const thead = `<thead><tr><th>#</th>${state.headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>`;
   const tbody = `<tbody>${state.sampleRows
@@ -321,6 +332,45 @@ function renderMappingStep(totalRows) {
     )
     .join('')}</tbody>`;
   els.sampleTable.innerHTML = thead + tbody;
+}
+
+function validateMappingClient() {
+  if (!state.schema) return true;
+  const colCounts = new Map();
+  for (const f of state.schema.fields) {
+    const col = (state.mapping[f.slug] || '').trim();
+    if (col) colCounts.set(col, (colCounts.get(col) || 0) + 1);
+  }
+
+  let hasDuplicate = false;
+  let missingRequired = [];
+  const selects = els.mappingRows.querySelectorAll('select');
+  state.schema.fields.forEach((f, idx) => {
+    const sel = selects[idx];
+    const col = (state.mapping[f.slug] || '').trim();
+    const isDup = col && (colCounts.get(col) || 0) > 1;
+    const isMissing = f.isRequired && !col;
+    if (isDup) hasDuplicate = true;
+    if (isMissing) missingRequired.push(f.displayName);
+    if (sel) sel.classList.toggle('input-invalid', isDup || isMissing);
+  });
+
+  if (hasDuplicate) {
+    els.mappingValidationHint.textContent = 'Each CSV column can only be mapped to one CMS field.';
+    els.mappingValidationHint.style.color = 'var(--conflict-fg)';
+    els.btnGeneratePreview.disabled = true;
+    return false;
+  }
+  if (missingRequired.length > 0) {
+    els.mappingValidationHint.textContent = `Map required field(s): ${missingRequired.join(', ')}.`;
+    els.mappingValidationHint.style.color = 'var(--conflict-fg)';
+    els.btnGeneratePreview.disabled = true;
+    return false;
+  }
+
+  els.mappingValidationHint.textContent = '';
+  els.btnGeneratePreview.disabled = false;
+  return true;
 }
 
 function loadSavedMapping(siteId, collectionId, headers, suggested) {
@@ -370,6 +420,8 @@ async function generatePreview() {
 
     state.plan = data.plan;
     state.filter = 'All';
+    state.searchQuery = '';
+    els.inputPreviewSearch.value = '';
     renderPreviewStep();
     setStep('preview');
     announce(
@@ -422,10 +474,22 @@ function renderPreviewStep() {
     els.btnCommitImport.disabled = false;
   }
 
-  state.previewVisibleRows =
-    state.filter === 'All' ? plan.rows : plan.rows.filter((r) => r.classification === state.filter);
+  const q = state.searchQuery.trim().toLowerCase();
+  state.previewVisibleRows = plan.rows.filter((r) => {
+    if (state.filter !== 'All' && r.classification !== state.filter) return false;
+    if (q) {
+      const hay = `${r.name || ''} ${r.slug || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
   state.previewRenderedCount = 0;
   els.previewRowList.innerHTML = '';
+  if (state.previewVisibleRows.length === 0) {
+    els.previewRowList.innerHTML = '<div class="row-card"><div class="row-card-main"><p class="row-card-title">No matching records</p><p class="row-card-detail">Try clearing your filter or search query.</p></div></div>';
+    els.previewLoadMoreWrap.hidden = true;
+    return;
+  }
   appendPreviewPage();
 }
 
@@ -721,7 +785,31 @@ document.querySelectorAll('.stat-card').forEach((btn) => {
 
 els.btnShowAllFilter.addEventListener('click', () => {
   state.filter = 'All';
+  state.searchQuery = '';
+  els.inputPreviewSearch.value = '';
   renderPreviewStep();
+});
+
+els.inputPreviewSearch.addEventListener('input', () => {
+  state.searchQuery = els.inputPreviewSearch.value;
+  renderPreviewStep();
+});
+
+document.querySelectorAll('.step-item').forEach((el) => {
+  el.addEventListener('click', () => {
+    if (!el.classList.contains('done')) return;
+    const target = el.dataset.step;
+    if (target === 'upload' || target === 'map') {
+      setStep(target);
+    }
+  });
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (!els.modalConnect.hidden) closeConnectModal();
+    if (els.accountMenu.open) els.accountMenu.open = false;
+  }
 });
 
 els.btnPreviewLoadMore.addEventListener('click', appendPreviewPage);
