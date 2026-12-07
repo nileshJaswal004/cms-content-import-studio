@@ -418,4 +418,36 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
       server.close();
     }
   });
+
+  it('serves /privacy, /terms, /help and streams async commit progress via SSE', async () => {
+    const { server } = createStudioApp();
+    await new Promise((r) => server.listen(0, r));
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    try {
+      for (const page of ['/privacy', '/terms', '/help']) {
+        const res = await fetch(`${base}${page}`);
+        assert.equal(res.status, 200);
+      }
+
+      const csvText = 'Title,URL Slug,Description,Category Slug\nAsync Item,async-item,Streamed draft,guides';
+      const mapping = { name: 'Title', slug: 'URL Slug', summary: 'Description', category: 'Category Slug' };
+      const prev = await fetch(`${base}/api/studio/preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ collectionId: 'col_resources', locale: 'en', csvText, mapping })
+      }).then((r) => r.json());
+
+      const asyncRes = await fetch(`${base}/api/studio/plans/${prev.plan.planId}/commit?async=1`, { method: 'POST' });
+      assert.equal(asyncRes.status, 202);
+      const { jobId } = await asyncRes.json();
+      assert.ok(jobId);
+
+      const sseText = await fetch(`${base}/api/studio/jobs/${jobId}/stream`).then((r) => r.text());
+      assert.match(sseText, /event: done/);
+      assert.match(sseText, /"created":1/);
+    } finally {
+      server.close();
+    }
+  });
 });

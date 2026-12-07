@@ -46,7 +46,7 @@ export class ImportCoordinator {
   /**
    * Execute a reviewed import plan against staged CMS endpoints with isDraft: true.
    */
-  async executePlan({ plan, cmsClient, actor, onProgress }) {
+  async executePlan({ plan, cmsClient, actor, jobId: customJobId, onProgress }) {
     if (!plan) {
       throw Object.assign(new Error('Import plan not found.'), { code: 'PLAN_NOT_FOUND', status: 404 });
     }
@@ -86,7 +86,7 @@ export class ImportCoordinator {
 
     this.activePlanLocks.add(plan.planId);
 
-    const jobId = `job_${crypto.randomBytes(6).toString('hex')}`;
+    const jobId = customJobId || `job_${crypto.randomBytes(6).toString('hex')}`;
     const job = {
       jobId,
       planId: plan.planId,

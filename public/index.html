@@ -16,6 +16,7 @@
       <div class="topbar-meta">
         <select id="select-site" class="input input-compact" aria-label="Active Webflow site" hidden></select>
         <span id="mode-badge" class="meta-text">Loading…</span>
+        <button id="btn-history" type="button" class="btn btn-ghost btn-sm" hidden>Import History</button>
         <button id="btn-connect-webflow" type="button" class="btn btn-secondary btn-sm">Connect Webflow</button>
         <button id="btn-use-token" type="button" class="btn btn-ghost btn-sm">Use API Token</button>
         <button id="btn-disconnect-webflow" type="button" class="btn btn-ghost btn-sm" hidden>Disconnect</button>
@@ -243,8 +244,23 @@
         </div>
       </section>
 
+      <!-- IMPORT HISTORY PANEL -->
+      <section id="panel-history" aria-labelledby="heading-history" hidden>
+        <div class="card-header">
+          <div>
+            <h2 id="heading-history" class="page-title">Import history</h2>
+            <p class="muted">Recent staged draft import jobs and per-row audit outcomes.</p>
+          </div>
+          <button id="btn-close-history" type="button" class="btn btn-secondary btn-sm">Back to Studio</button>
+        </div>
+        <div id="history-list" class="row-card-list"></div>
+      </section>
+
       <footer class="studio-footer">
         <span>CMS Content Import Studio · Staged drafts only</span>
+        <span class="footer-links">
+          <a href="/help">Help</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
+        </span>
       </footer>
     </div>
   </main>

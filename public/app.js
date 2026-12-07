@@ -23,6 +23,7 @@ const els = {
   ariaStatus: document.getElementById('aria-status'),
   selectSite: document.getElementById('select-site'),
   modeBadge: document.getElementById('mode-badge'),
+  btnHistory: document.getElementById('btn-history'),
   btnConnectWebflow: document.getElementById('btn-connect-webflow'),
   btnUseToken: document.getElementById('btn-use-token'),
   btnDisconnectWebflow: document.getElementById('btn-disconnect-webflow'),
@@ -44,6 +45,9 @@ const els = {
   panelStale: document.getElementById('panel-stale'),
   panelProgress: document.getElementById('panel-progress'),
   panelResults: document.getElementById('panel-results'),
+  panelHistory: document.getElementById('panel-history'),
+  historyList: document.getElementById('history-list'),
+  btnCloseHistory: document.getElementById('btn-close-history'),
   progressStatusText: document.getElementById('progress-status-text'),
   progressBar: document.getElementById('progress-bar'),
   progressFill: document.getElementById('progress-fill'),
@@ -136,6 +140,7 @@ function setStep(activeStep) {
   els.panelStale.hidden = activeStep !== 'stale';
   els.panelProgress.hidden = activeStep !== 'progress';
   els.panelResults.hidden = activeStep !== 'results';
+  els.panelHistory.hidden = activeStep !== 'history';
 }
 
 async function api(path, options = {}) {
@@ -169,6 +174,7 @@ async function init() {
     if (cfg.mode === 'disconnected') {
       els.modeBadge.textContent = 'Disconnected';
       els.modeBadge.className = 'badge badge-conflict';
+      els.btnHistory.hidden = true;
       els.btnConnectWebflow.textContent = 'Connect Webflow';
       els.btnDisconnectWebflow.hidden = true;
       els.selectSite.hidden = true;
@@ -184,6 +190,7 @@ async function init() {
     els.modeBadge.textContent = cfg.mode === 'webflow' ? 'Connected · Live' : 'Local Sandbox';
     els.modeBadge.className = cfg.mode === 'webflow' ? 'badge badge-create' : 'badge badge-neutral';
     els.localeHelper.textContent = `Primary locale · ${cfg.mode === 'webflow' ? 'Live' : 'Sandbox'}`;
+    els.btnHistory.hidden = false;
 
     els.btnConnectWebflow.textContent = cfg.authenticated ? 'Switch Account' : 'Connect Webflow';
     els.btnDisconnectWebflow.hidden = !cfg.authenticated;
@@ -242,7 +249,7 @@ async function handleCsvInput(filename, csvText) {
     state.headers = data.headers;
     state.sampleRows = data.sampleRows;
     state.schema = data.schema;
-    state.mapping = data.suggestedMapping;
+    state.mapping = loadSavedMapping(state.config?.siteId, state.collectionId, data.headers, data.suggestedMapping);
 
     renderMappingStep(data.totalRows);
     setStep('map');
@@ -310,10 +317,37 @@ function renderMappingStep(totalRows) {
   els.sampleTable.innerHTML = thead + tbody;
 }
 
+function loadSavedMapping(siteId, collectionId, headers, suggested) {
+  try {
+    const raw = localStorage.getItem(`wf_mapping:${siteId || 'default'}:${collectionId}`);
+    if (!raw) return suggested;
+    const saved = JSON.parse(raw);
+    const headerSet = new Set(headers);
+    const merged = { ...suggested };
+    for (const [fieldSlug, colName] of Object.entries(saved)) {
+      if (colName === '' || headerSet.has(colName)) {
+        merged[fieldSlug] = colName;
+      }
+    }
+    return merged;
+  } catch {
+    return suggested;
+  }
+}
+
+function saveMapping(siteId, collectionId, mapping) {
+  try {
+    localStorage.setItem(`wf_mapping:${siteId || 'default'}:${collectionId}`, JSON.stringify(mapping));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 async function generatePreview() {
   clearAlert();
   els.btnGeneratePreview.disabled = true;
   els.btnGeneratePreview.textContent = 'Generating preview…';
+  saveMapping(state.config?.siteId, state.collectionId, state.mapping);
 
   try {
     const previousPlanId = state.plan?.planId || null;
@@ -455,33 +489,55 @@ async function commitImport() {
   clearAlert();
   els.btnCommitImport.disabled = true;
 
-  const totalToProcess = state.plan.counts.create + state.plan.counts.update;
-  let pct = 20;
-  els.progressStatusText.textContent = `Processing ${totalToProcess} record(s). The published site continues serving its existing content.`;
-  els.progressFill.style.width = `${pct}%`;
-  els.progressBar.setAttribute('aria-valuenow', String(pct));
+  const totalToProcess = state.plan.counts.total;
+  els.progressStatusText.textContent = `Starting staged import (${totalToProcess} records). The published site continues serving its existing content.`;
+  els.progressFill.style.width = '10%';
+  els.progressBar.setAttribute('aria-valuenow', '10');
   setStep('progress');
-  announce(`Importing ${totalToProcess} draft records.`);
-
-  const timer = setInterval(() => {
-    pct = Math.min(pct + 15, 85);
-    els.progressFill.style.width = `${pct}%`;
-    els.progressBar.setAttribute('aria-valuenow', String(pct));
-  }, 350);
+  announce(`Importing ${totalToProcess} records.`);
 
   try {
-    const data = await api(`/api/studio/plans/${encodeURIComponent(state.plan.planId)}/commit`, {
+    const { jobId } = await api(`/api/studio/plans/${encodeURIComponent(state.plan.planId)}/commit?async=1`, {
       method: 'POST'
     });
-    clearInterval(timer);
-    els.progressFill.style.width = '100%';
-    els.progressBar.setAttribute('aria-valuenow', '100');
-    state.job = data.job;
-    renderResultsStep();
-    setStep('results');
-    announce(`Import ${data.job.status}: ${data.job.summary.completed} drafts written.`);
+
+    await new Promise((resolve, reject) => {
+      const es = new EventSource(`/api/studio/jobs/${encodeURIComponent(jobId)}/stream`);
+
+      es.addEventListener('progress', (ev) => {
+        const p = JSON.parse(ev.data);
+        const pct = p.total > 0 ? Math.max(10, Math.round((p.processed / p.total) * 100)) : 50;
+        els.progressFill.style.width = `${pct}%`;
+        els.progressBar.setAttribute('aria-valuenow', String(pct));
+        els.progressStatusText.textContent = `${p.processed} of ${p.total} records processed (${p.lastSlug}). The published site continues serving its existing content.`;
+      });
+
+      es.addEventListener('done', (ev) => {
+        es.close();
+        const data = JSON.parse(ev.data);
+        els.progressFill.style.width = '100%';
+        els.progressBar.setAttribute('aria-valuenow', '100');
+        state.job = data.job;
+        renderResultsStep();
+        setStep('results');
+        announce(`Import ${data.job.status}: ${data.job.summary.completed} drafts written.`);
+        resolve();
+      });
+
+      es.addEventListener('job_error', (ev) => {
+        es.close();
+        const payload = JSON.parse(ev.data);
+        const err = new Error(payload.error || 'Import failed');
+        err.code = payload.code;
+        reject(err);
+      });
+
+      es.onerror = () => {
+        es.close();
+        reject(new Error('Lost connection while streaming import progress. Check Import History for job status.'));
+      };
+    });
   } catch (err) {
-    clearInterval(timer);
     if (
       err.code === 'PLAN_NOT_FOUND' ||
       err.code === 'PLAN_EXPIRED' ||
@@ -671,7 +727,37 @@ els.selectSite.addEventListener('change', async () => {
       method: 'POST',
       body: JSON.stringify({ siteId: els.selectSite.value })
     });
-    await init();
+    await els.btnHistory.addEventListener('click', async () => {
+  try {
+    const data = await api('/api/studio/jobs');
+    const jobs = data.jobs || [];
+    if (jobs.length === 0) {
+      els.historyList.innerHTML = '<div class="row-card"><div class="row-card-main"><p class="row-card-title">No import jobs yet</p><p class="row-card-detail">Completed staged draft imports in this session will appear here.</p></div></div>';
+    } else {
+      els.historyList.innerHTML = jobs
+        .map(
+          (j) => `<div class="row-card">
+            <div class="row-card-main">
+              <p class="row-card-title">${escapeHtml(j.collectionName)} (${escapeHtml(j.jobId)})</p>
+              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()}</p>
+              <p class="row-card-detail">Created: ${j.summary.created} · Updated: ${j.summary.updated} · Skipped: ${j.summary.skipped} · Failed: ${j.summary.failed + j.summary.uncertain}</p>
+            </div>
+            <span class="badge ${j.status === 'completed' ? 'badge-create' : 'badge-conflict'}">${escapeHtml(j.status)}</span>
+          </div>`
+        )
+        .join('');
+    }
+    setStep('history');
+  } catch (err) {
+    showAlert('Could not load history', err.message);
+  }
+});
+
+els.btnCloseHistory.addEventListener('click', () => {
+  setStep(state.job ? 'results' : state.plan ? 'preview' : 'upload');
+});
+
+init();
     announce('Switched active Webflow site.');
   } catch (err) {
     showAlert('Site Switch Failed', err.message);
@@ -681,7 +767,37 @@ els.selectSite.addEventListener('change', async () => {
 els.btnDisconnectWebflow.addEventListener('click', async () => {
   try {
     await api('/api/studio/auth/logout', { method: 'POST' });
-    await init();
+    await els.btnHistory.addEventListener('click', async () => {
+  try {
+    const data = await api('/api/studio/jobs');
+    const jobs = data.jobs || [];
+    if (jobs.length === 0) {
+      els.historyList.innerHTML = '<div class="row-card"><div class="row-card-main"><p class="row-card-title">No import jobs yet</p><p class="row-card-detail">Completed staged draft imports in this session will appear here.</p></div></div>';
+    } else {
+      els.historyList.innerHTML = jobs
+        .map(
+          (j) => `<div class="row-card">
+            <div class="row-card-main">
+              <p class="row-card-title">${escapeHtml(j.collectionName)} (${escapeHtml(j.jobId)})</p>
+              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()}</p>
+              <p class="row-card-detail">Created: ${j.summary.created} · Updated: ${j.summary.updated} · Skipped: ${j.summary.skipped} · Failed: ${j.summary.failed + j.summary.uncertain}</p>
+            </div>
+            <span class="badge ${j.status === 'completed' ? 'badge-create' : 'badge-conflict'}">${escapeHtml(j.status)}</span>
+          </div>`
+        )
+        .join('');
+    }
+    setStep('history');
+  } catch (err) {
+    showAlert('Could not load history', err.message);
+  }
+});
+
+els.btnCloseHistory.addEventListener('click', () => {
+  setStep(state.job ? 'results' : state.plan ? 'preview' : 'upload');
+});
+
+init();
     announce('Disconnected Webflow account.');
   } catch (err) {
     showAlert('Disconnect Failed', err.message);
@@ -726,7 +842,37 @@ els.formConnectToken.addEventListener('submit', async (e) => {
       body: JSON.stringify({ token: els.inputWebflowToken.value })
     });
     closeConnectModal();
-    await init();
+    await els.btnHistory.addEventListener('click', async () => {
+  try {
+    const data = await api('/api/studio/jobs');
+    const jobs = data.jobs || [];
+    if (jobs.length === 0) {
+      els.historyList.innerHTML = '<div class="row-card"><div class="row-card-main"><p class="row-card-title">No import jobs yet</p><p class="row-card-detail">Completed staged draft imports in this session will appear here.</p></div></div>';
+    } else {
+      els.historyList.innerHTML = jobs
+        .map(
+          (j) => `<div class="row-card">
+            <div class="row-card-main">
+              <p class="row-card-title">${escapeHtml(j.collectionName)} (${escapeHtml(j.jobId)})</p>
+              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()}</p>
+              <p class="row-card-detail">Created: ${j.summary.created} · Updated: ${j.summary.updated} · Skipped: ${j.summary.skipped} · Failed: ${j.summary.failed + j.summary.uncertain}</p>
+            </div>
+            <span class="badge ${j.status === 'completed' ? 'badge-create' : 'badge-conflict'}">${escapeHtml(j.status)}</span>
+          </div>`
+        )
+        .join('');
+    }
+    setStep('history');
+  } catch (err) {
+    showAlert('Could not load history', err.message);
+  }
+});
+
+els.btnCloseHistory.addEventListener('click', () => {
+  setStep(state.job ? 'results' : state.plan ? 'preview' : 'upload');
+});
+
+init();
     announce('Connected to Webflow account.');
   } catch (err) {
     els.connectError.hidden = false;
@@ -754,5 +900,35 @@ if ('IntersectionObserver' in window) {
   );
   resultsObserver.observe(els.resultsLoadMoreWrap);
 }
+
+els.btnHistory.addEventListener('click', async () => {
+  try {
+    const data = await api('/api/studio/jobs');
+    const jobs = data.jobs || [];
+    if (jobs.length === 0) {
+      els.historyList.innerHTML = '<div class="row-card"><div class="row-card-main"><p class="row-card-title">No import jobs yet</p><p class="row-card-detail">Completed staged draft imports in this session will appear here.</p></div></div>';
+    } else {
+      els.historyList.innerHTML = jobs
+        .map(
+          (j) => `<div class="row-card">
+            <div class="row-card-main">
+              <p class="row-card-title">${escapeHtml(j.collectionName)} (${escapeHtml(j.jobId)})</p>
+              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()}</p>
+              <p class="row-card-detail">Created: ${j.summary.created} · Updated: ${j.summary.updated} · Skipped: ${j.summary.skipped} · Failed: ${j.summary.failed + j.summary.uncertain}</p>
+            </div>
+            <span class="badge ${j.status === 'completed' ? 'badge-create' : 'badge-conflict'}">${escapeHtml(j.status)}</span>
+          </div>`
+        )
+        .join('');
+    }
+    setStep('history');
+  } catch (err) {
+    showAlert('Could not load history', err.message);
+  }
+});
+
+els.btnCloseHistory.addEventListener('click', () => {
+  setStep(state.job ? 'results' : state.plan ? 'preview' : 'upload');
+});
 
 init();

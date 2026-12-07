@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — CMS Content Import Studio</title>
+  <link rel="icon" type="image/png" href="./favicon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <h1 class="brand-title">CMS Content Import Studio</h1>
+      <div class="topbar-meta">
+        <a href="/cms-content-import-studio" class="btn btn-secondary btn-sm">Back to Studio</a>
+      </div>
+    </div>
+  </header>
+  <main class="container">
+    <div class="studio-shell">
+      <div class="section-head">
+        <h2 class="page-title">Privacy Policy</h2>
+        <p class="muted">Last updated: December 2026</p>
+      </div>
+      <div class="prose">
+        <h3>1. Data We Process</h3>
+        <p>CMS Content Import Studio processes the UTF-8 CSV files you upload and the Webflow CMS collection schemas and items required to generate dry-run previews and write staged drafts (<code>isDraft: true</code>).</p>
+        <h3>2. Credentials &amp; Session Storage</h3>
+        <p>Webflow OAuth 2.0 access tokens and optional Site API tokens are stored exclusively in an AES-256-GCM encrypted, <code>HttpOnly</code>, <code>SameSite=Lax</code> session cookie on your browser. Tokens are never stored in <code>localStorage</code> or exposed to client-side JavaScript.</p>
+        <h3>3. Retention</h3>
+        <p>Uploaded CSV contents and dry-run plans are kept transiently in server memory only for the active preview window (15 minutes) and are not sold or shared with third parties.</p>
+        <h3>4. Revoking Access</h3>
+        <p>You can click <strong>Disconnect</strong> in the studio at any time to clear your session cookie, or revoke the app from your Webflow Workspace settings.</p>
+      </div>
+      <footer class="studio-footer">
+        <span>CMS Content Import Studio · <a href="/help">Help</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span>
+      </footer>
+    </div>
+  </main>
+</body>
+</html>

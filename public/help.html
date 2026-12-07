@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Help &amp; Documentation — CMS Content Import Studio</title>
+  <link rel="icon" type="image/png" href="./favicon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <h1 class="brand-title">CMS Content Import Studio</h1>
+      <div class="topbar-meta">
+        <a href="/cms-content-import-studio" class="btn btn-secondary btn-sm">Back to Studio</a>
+      </div>
+    </div>
+  </header>
+  <main class="container">
+    <div class="studio-shell">
+      <div class="section-head">
+        <h2 class="page-title">Help &amp; Quick Guide</h2>
+        <p class="muted">How to connect Webflow and import CSVs safely as staged drafts.</p>
+      </div>
+      <div class="prose">
+        <h3>1. Connect Your Webflow Account</h3>
+        <p>Click <strong>Connect Webflow</strong> for 1-click Webflow OAuth, or click <strong>Use API Token</strong> to paste a Webflow Site/Workspace API token with <code>cms:read</code>, <code>cms:write</code>, and <code>sites:read</code> permissions.</p>
+        <h3>2. Upload &amp; Map CSV Columns</h3>
+        <p>Upload a UTF-8 CSV (up to 2 MB and 1,000 data rows). Map your CSV headers to CMS fields—your custom mappings are remembered per site and collection for recurring imports.</p>
+        <h3>3. Review Dry-Run Preview</h3>
+        <p>Every row is classified as <strong>Create</strong>, <strong>Update</strong>, <strong>Unchanged</strong>, or <strong>Conflict</strong>. Resolve any conflicts (duplicate slugs, missing references, or pending staged edits) before importing.</p>
+        <h3>4. Import Drafts &amp; Publish in Webflow</h3>
+        <p>Imports write only staged drafts (<code>isDraft: true</code>) and never auto-publish. Review imported items in Webflow CMS before publishing.</p>
+      </div>
+      <footer class="studio-footer">
+        <span>CMS Content Import Studio · <a href="/help">Help</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span>
+      </footer>
+    </div>
+  </main>
+</body>
+</html>

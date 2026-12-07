@@ -67,6 +67,22 @@ export function createStudioApp(options = {}) {
 
   const planStore = options.planStore || new PlanStore();
   const coordinator = options.coordinator || new ImportCoordinator();
+  const jobSubscribers = new Map(); // jobId -> Set<res>
+
+  function emitJobEvent(jobId, eventName, data) {
+    const subs = jobSubscribers.get(jobId);
+    if (!subs) return;
+    const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const res of subs) {
+      res.write(payload);
+      if (eventName === 'done' || eventName === 'job_error') {
+        res.end();
+      }
+    }
+    if (eventName === 'done' || eventName === 'job_error') {
+      jobSubscribers.delete(jobId);
+    }
+  }
 
   const oauthClientId = options.oauthClientId ?? process.env.WEBFLOW_CLIENT_ID;
   const oauthClientSecret = options.oauthClientSecret ?? process.env.WEBFLOW_CLIENT_SECRET;
@@ -181,9 +197,15 @@ export function createStudioApp(options = {}) {
         return;
       }
 
-      // Serve Studio UI at /cms-content-import-studio
-      if (pathname === '/cms-content-import-studio' && req.method === 'GET') {
-        const html = await fs.readFile(path.join(PUBLIC_DIR, 'index.html'));
+      // Serve Studio UI & Marketplace info pages
+      const htmlPages = {
+        '/cms-content-import-studio': 'index.html',
+        '/privacy': 'privacy.html',
+        '/terms': 'terms.html',
+        '/help': 'help.html'
+      };
+      if (htmlPages[pathname] && req.method === 'GET') {
+        const html = await fs.readFile(path.join(PUBLIC_DIR, htmlPages[pathname]));
         res.writeHead(200, { 'Content-Type': MIME_TYPES['.html'] });
         res.end(html);
         return;
@@ -518,8 +540,85 @@ export function createStudioApp(options = {}) {
           if (plan) {
             assertAllowedCollection(plan.collectionId, ctx.allowedCols);
           }
-          const job = await coordinator.executePlan({ plan, cmsClient: ctx.cmsClient, actor });
-          sendJson(res, 200, { job });
+          const isAsync = url.searchParams.get('async') === '1';
+          if (!isAsync) {
+            const job = await coordinator.executePlan({ plan, cmsClient: ctx.cmsClient, actor });
+            sendJson(res, 200, { job });
+            return;
+          }
+
+          // Validate preconditions synchronously before returning 202
+          if (!plan) throw Object.assign(new Error('Import plan not found.'), { code: 'PLAN_NOT_FOUND', status: 404 });
+          if (plan.actor !== actor) throw Object.assign(new Error('Forbidden: you do not own this import plan.'), { code: 'FORBIDDEN', status: 403 });
+          if (plan.invalidated) throw Object.assign(new Error('Preview was invalidated. Generate a fresh preview.'), { code: 'PLAN_INVALIDATED', status: 409 });
+          if (plan.expired || Date.now() > new Date(plan.expiresAt).getTime()) {
+            throw Object.assign(new Error('Preview plan has expired. Generate a fresh preview.'), { code: 'PLAN_EXPIRED', status: 409 });
+          }
+          if (plan.counts.conflict > 0) throw Object.assign(new Error('Batch contains conflicts.'), { code: 'PLAN_HAS_CONFLICTS', status: 400 });
+          if (plan.counts.create + plan.counts.update === 0) throw Object.assign(new Error('Nothing to import.'), { code: 'NOTHING_TO_IMPORT', status: 400 });
+          if (coordinator.activePlanLocks.has(plan.planId)) {
+            throw Object.assign(new Error('Duplicate submission blocked.'), { code: 'DUPLICATE_SUBMISSION', status: 409 });
+          }
+
+          const jobId = `job_${crypto.randomBytes(6).toString('hex')}`;
+          coordinator
+            .executePlan({
+              plan,
+              cmsClient: ctx.cmsClient,
+              actor,
+              jobId,
+              onProgress: (j) => {
+                const processed = j.summary.completed + j.summary.failed + j.summary.skipped + j.summary.uncertain;
+                emitJobEvent(jobId, 'progress', {
+                  jobId,
+                  processed,
+                  total: j.summary.total,
+                  lastSlug: j.ledger[j.ledger.length - 1]?.slug || ''
+                });
+              }
+            })
+            .then((completedJob) => {
+              emitJobEvent(jobId, 'done', { job: completedJob });
+            })
+            .catch((err) => {
+              emitJobEvent(jobId, 'job_error', { error: err.message, code: err.code || 'IMPORT_ERROR' });
+            });
+
+          sendJson(res, 202, { jobId, status: 'running' });
+          return;
+        }
+
+        const streamMatch = pathname.match(/^\/api\/studio\/jobs\/([^/]+)\/stream$/);
+        if (streamMatch && req.method === 'GET') {
+          const jobId = decodeURIComponent(streamMatch[1]);
+          const job = coordinator.getJob(jobId);
+          if (!job) {
+            sendJson(res, 404, { error: 'Job not found.', code: 'JOB_NOT_FOUND' });
+            return;
+          }
+          if (job.actor !== actor) {
+            sendJson(res, 403, { error: 'Forbidden', code: 'FORBIDDEN' });
+            return;
+          }
+          res.writeHead(200, {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache',
+            Connection: 'keep-alive'
+          });
+          if (job.status !== 'running') {
+            if (job.status === 'aborted') {
+              res.write(`event: job_error\ndata: ${JSON.stringify({ error: job.error || 'Import aborted' })}\n\n`);
+            } else {
+              res.write(`event: done\ndata: ${JSON.stringify({ job })}\n\n`);
+            }
+            res.end();
+            return;
+          }
+          if (!jobSubscribers.has(jobId)) jobSubscribers.set(jobId, new Set());
+          jobSubscribers.get(jobId).add(res);
+          req.on('close', () => {
+            jobSubscribers.get(jobId)?.delete(res);
+          });
           return;
         }
 
