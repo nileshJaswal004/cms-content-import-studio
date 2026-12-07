@@ -90,6 +90,10 @@
             <button id="btn-export-collection" type="button" class="btn btn-ghost btn-sm">Download CSV template</button>
           </div>
           <select id="select-collection" class="input"></select>
+          <div id="locale-select-wrap" class="locale-select-wrap" hidden>
+            <label for="select-locale" style="margin-top: 10px">Target locale</label>
+            <select id="select-locale" class="input"></select>
+          </div>
           <p id="locale-helper" class="helper-text">Primary locale</p>
         </div>
 
@@ -178,6 +182,11 @@
         </div>
 
         <div id="preview-status-banner" class="status-banner" hidden></div>
+
+        <label id="skip-conflicts-wrap" class="skip-conflicts-toggle" hidden>
+          <input id="chk-skip-conflicts" type="checkbox" />
+          <span>Skip conflict rows and import valid rows only</span>
+        </label>
 
         <div id="preview-scroll-box" class="row-list-scroll">
           <div id="preview-row-list" class="row-card-list"></div>

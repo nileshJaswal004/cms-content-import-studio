@@ -534,4 +534,79 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
     assert.equal(badPlan.counts.conflict, 1);
     assert.equal(badPlan.rows[0].issues.length, 5);
   });
+
+  it('supports MultiReference, DateTime, excludedRowNumbers, skipConflicts, and persistent JOBS_STORE_PATH', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(path.dirname(FIXTURES_DIR), 'tmp-jobs-'));
+    const storePath = path.join(tmpDir, 'jobs.json');
+
+    try {
+      const cms = new SandboxCmsClient();
+      const origSchema = cms.getCollectionSchema.bind(cms);
+      cms.getCollectionSchema = async (colId) => {
+        const s = await origSchema(colId);
+        if (colId === 'col_resources') {
+          s.fields.push(
+            {
+              slug: 'tags',
+              displayName: 'Tags',
+              type: 'MultiReference',
+              isRequired: false,
+              validations: { collectionId: 'col_resource_categories' }
+            },
+            { slug: 'published-date', displayName: 'Published Date', type: 'DateTime', isRequired: false }
+          );
+        }
+        return s;
+      };
+
+      const csv = parseCsv(
+        'Title,URL Slug,Description,Category Slug,Tags,Published Date\n' +
+          'Item One,item-one,Desc,guides,"guides, release-notes",2026-12-07\n' +
+          'Item Two,item-two,Desc,guides,guides,2026-12-08\n' +
+          'Bad Row,bad-row,Desc,missing-cat,guides,not-a-date'
+      );
+      const mapping = {
+        name: 'Title',
+        slug: 'URL Slug',
+        summary: 'Description',
+        category: 'Category Slug',
+        tags: 'Tags',
+        'published-date': 'Published Date'
+      };
+
+      const plan = await buildImportPlan({
+        cmsClient: cms,
+        collectionId: 'col_resources',
+        locale: 'en',
+        parsedCsv: csv,
+        mapping,
+        actor: 'alice'
+      });
+
+      assert.equal(plan.counts.create, 2);
+      assert.equal(plan.counts.conflict, 1);
+      assert.deepEqual(plan.rows[0].patchFieldData.tags, ['item_cat_guides', 'item_cat_release_notes']);
+      assert.match(plan.rows[0].patchFieldData['published-date'], /^2026-12-07T/);
+      assert.equal(plan.rows[2].issues.length, 2);
+
+      const coord1 = new ImportCoordinator({ storePath });
+      const job = await coord1.executePlan({
+        plan,
+        cmsClient: cms,
+        actor: 'alice',
+        excludedRowNumbers: [2],
+        skipConflicts: true
+      });
+      assert.equal(job.summary.created, 1);
+      assert.equal(job.summary.skipped, 2);
+
+      // Reload from disk in a fresh coordinator instance
+      const coord2 = new ImportCoordinator({ storePath });
+      const loaded = coord2.getJob(job.jobId);
+      assert.ok(loaded);
+      assert.equal(loaded.summary.created, 1);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

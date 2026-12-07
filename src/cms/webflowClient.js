@@ -73,6 +73,33 @@ export class WebflowCmsClient {
     return data.collections || [];
   }
 
+  async getSiteLocales() {
+    try {
+      const site = await this.request(`/sites/${encodeURIComponent(this.siteId)}`);
+      const locales = [];
+      if (site.locales?.primary) {
+        locales.push({
+          cmsLocaleId: site.locales.primary.cmsLocaleId || site.locales.primary.id,
+          displayName: site.locales.primary.displayName || 'Primary',
+          tag: site.locales.primary.tag || '',
+          isPrimary: true
+        });
+      }
+      for (const sec of site.locales?.secondary || []) {
+        if (sec.enabled === false) continue;
+        locales.push({
+          cmsLocaleId: sec.cmsLocaleId || sec.id,
+          displayName: sec.displayName || sec.tag || sec.id,
+          tag: sec.tag || '',
+          isPrimary: false
+        });
+      }
+      return locales;
+    } catch {
+      return [];
+    }
+  }
+
   async getCollectionSchema(collectionId) {
     const col = await this.request(`/collections/${encodeURIComponent(collectionId)}`);
     return {

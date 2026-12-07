@@ -429,11 +429,13 @@ export function createStudioApp(options = {}) {
           }
           const allCols = await ctx.cmsClient.listCollections();
           const collections = ctx.allowedCols ? allCols.filter((c) => ctx.allowedCols.has(c.id)) : allCols;
+          const locales = typeof ctx.cmsClient.getSiteLocales === 'function' ? await ctx.cmsClient.getSiteLocales() : [];
           sendJson(res, 200, {
             mode: ctx.mode,
             oauthConfigured,
             authenticated: ctx.authenticated,
             sites: ctx.session?.sites || [],
+            locales,
             actor,
             siteId: ctx.cmsClient.siteId || 'sandbox',
             defaultLocale: ctx.locale,
@@ -472,10 +474,10 @@ export function createStudioApp(options = {}) {
           const schema = await ctx.cmsClient.getCollectionSchema(collectionId);
           const stagedItems = await ctx.cmsClient.listStagedItems(collectionId, ctx.locale);
 
-          // Resolve Reference IDs back to slugs for round-trip CSV editing
+          // Resolve Reference & MultiReference IDs back to slugs for round-trip CSV editing
           const refSlugMaps = new Map();
           for (const f of schema.fields) {
-            if (f.type === 'Reference' && f.validations?.collectionId) {
+            if ((f.type === 'Reference' || f.type === 'MultiReference') && f.validations?.collectionId) {
               const refItems = await ctx.cmsClient.listLiveItems(f.validations.collectionId, ctx.locale).catch(() => []);
               refSlugMaps.set(
                 f.slug,
@@ -497,6 +499,8 @@ export function createStudioApp(options = {}) {
               let val = item.fieldData?.[f.slug] ?? '';
               if (f.type === 'Reference' && refSlugMaps.has(f.slug)) {
                 val = refSlugMaps.get(f.slug).get(val) ?? val;
+              } else if (f.type === 'MultiReference' && Array.isArray(val) && refSlugMaps.has(f.slug)) {
+                val = val.map((id) => refSlugMaps.get(f.slug).get(id) ?? id).join(', ');
               } else if (f.type === 'Option' && f.validations?.options) {
                 const opt = f.validations.options.find((o) => o.id === val);
                 if (opt) val = opt.name || val;
@@ -597,9 +601,19 @@ export function createStudioApp(options = {}) {
           if (plan) {
             assertAllowedCollection(plan.collectionId, ctx.allowedCols);
           }
+          const body = await readJsonBody(req);
+          const excludedRowNumbers = Array.isArray(body.excludedRowNumbers) ? body.excludedRowNumbers : [];
+          const skipConflicts = Boolean(body.skipConflicts);
+
           const isAsync = url.searchParams.get('async') === '1';
           if (!isAsync) {
-            const job = await coordinator.executePlan({ plan, cmsClient: ctx.cmsClient, actor });
+            const job = await coordinator.executePlan({
+              plan,
+              cmsClient: ctx.cmsClient,
+              actor,
+              excludedRowNumbers,
+              skipConflicts
+            });
             sendJson(res, 200, { job });
             return;
           }
@@ -611,8 +625,12 @@ export function createStudioApp(options = {}) {
           if (plan.expired || Date.now() > new Date(plan.expiresAt).getTime()) {
             throw Object.assign(new Error('Preview plan has expired. Generate a fresh preview.'), { code: 'PLAN_EXPIRED', status: 409 });
           }
-          if (plan.counts.conflict > 0) throw Object.assign(new Error('Batch contains conflicts.'), { code: 'PLAN_HAS_CONFLICTS', status: 400 });
-          if (plan.counts.create + plan.counts.update === 0) throw Object.assign(new Error('Nothing to import.'), { code: 'NOTHING_TO_IMPORT', status: 400 });
+          if (!skipConflicts && plan.counts.conflict > 0) throw Object.assign(new Error('Batch contains conflicts.'), { code: 'PLAN_HAS_CONFLICTS', status: 400 });
+          const excludedSet = new Set(excludedRowNumbers);
+          const eligibleCount = plan.rows.filter(
+            (r) => (r.classification === 'Create' || r.classification === 'Update') && !excludedSet.has(r.rowNumber)
+          ).length;
+          if (eligibleCount === 0) throw Object.assign(new Error('Nothing to import.'), { code: 'NOTHING_TO_IMPORT', status: 400 });
           if (coordinator.activePlanLocks.has(plan.planId)) {
             throw Object.assign(new Error('Duplicate submission blocked.'), { code: 'DUPLICATE_SUBMISSION', status: 409 });
           }
@@ -624,6 +642,8 @@ export function createStudioApp(options = {}) {
               cmsClient: ctx.cmsClient,
               actor,
               jobId,
+              excludedRowNumbers,
+              skipConflicts,
               onProgress: (j) => {
                 const processed = j.summary.completed + j.summary.failed + j.summary.skipped + j.summary.uncertain;
                 emitJobEvent(jobId, 'progress', {

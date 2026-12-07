@@ -151,7 +151,7 @@ export async function buildImportPlan({
   // Index reference collections (e.g., Resource Categories) using live non-archived items
   const referenceIndexes = new Map();
   for (const field of schema.fields) {
-    if (field.type === 'Reference' && field.validations?.collectionId) {
+    if ((field.type === 'Reference' || field.type === 'MultiReference') && field.validations?.collectionId) {
       const refCollectionId = field.validations.collectionId;
       const refLiveItems = await cmsClient.listLiveItems(refCollectionId, locale);
       const bySlug = new Map();
@@ -284,6 +284,61 @@ export async function buildImportPlan({
           categoryDisplay = { id: refItem.id, name: refName, slug: refSlug, label: formatted };
         }
         expectedRefSnapshots[refSlug] = refItem.id;
+      } else if (field.type === 'MultiReference') {
+        if (!trimmedVal) {
+          if (field.isRequired) {
+            issues.push(`Required multi-reference field "${field.displayName}" is blank.`);
+          }
+          resolvedFieldData[field.slug] = [];
+          displayValues[field.slug] = '';
+          continue;
+        }
+        const refIdx = referenceIndexes.get(field.slug);
+        if (!refIdx) {
+          issues.push(`Reference index unavailable for "${field.displayName}".`);
+          continue;
+        }
+        const rawSlugs = Array.from(
+          new Set(
+            trimmedVal
+              .split(/[,;]/)
+              .map((s) => s.trim().toLowerCase())
+              .filter(Boolean)
+          )
+        );
+        const resolvedIds = [];
+        const labels = [];
+        for (const rSlug of rawSlugs) {
+          if (refIdx.ambiguousSlugs.has(rSlug)) {
+            issues.push(`Reference "${rSlug}" in "${field.displayName}" is ambiguous.`);
+          } else {
+            const refItem = refIdx.bySlug.get(rSlug);
+            if (!refItem) {
+              issues.push(`Referenced ${field.displayName} "${rSlug}" was not found in published non-archived items.`);
+            } else {
+              resolvedIds.push(refItem.id);
+              labels.push(`${refItem.fieldData?.name || rSlug} (${rSlug})`);
+              expectedRefSnapshots[rSlug] = refItem.id;
+            }
+          }
+        }
+        resolvedFieldData[field.slug] = resolvedIds;
+        displayValues[field.slug] = labels.join(', ');
+      } else if (field.type === 'DateTime') {
+        if (!trimmedVal) {
+          if (field.isRequired) issues.push(`Required date field "${field.displayName}" is blank.`);
+          resolvedFieldData[field.slug] = '';
+          displayValues[field.slug] = '';
+        } else {
+          const ts = Date.parse(trimmedVal);
+          if (Number.isNaN(ts)) {
+            issues.push(`Date field "${field.displayName}" must be a valid date (got "${trimmedVal}").`);
+          } else {
+            const iso = new Date(ts).toISOString();
+            resolvedFieldData[field.slug] = iso;
+            displayValues[field.slug] = iso;
+          }
+        }
       } else if (field.type === 'Number') {
         if (!trimmedVal) {
           if (field.isRequired) issues.push(`Required number field "${field.displayName}" is blank.`);
@@ -383,9 +438,10 @@ export async function buildImportPlan({
       for (const field of schema.fields) {
         if (!(field.slug in resolvedFieldData)) continue;
         const val = resolvedFieldData[field.slug];
+        const isEmpty = Array.isArray(val) ? val.length === 0 : val === '';
         // On creates, blank optional summary leaves the field empty
         patchFieldData[field.slug] = val;
-        if (val !== '') {
+        if (!isEmpty) {
           changedFields.push({
             fieldSlug: field.slug,
             displayName: field.displayName,
@@ -406,22 +462,36 @@ export async function buildImportPlan({
       for (const field of schema.fields) {
         if (!(field.slug in resolvedFieldData)) continue;
         const nextRaw = resolvedFieldData[field.slug];
-        const prevRaw = stagedMatch.fieldData?.[field.slug] ?? '';
+        const prevRaw = stagedMatch.fieldData?.[field.slug] ?? (field.type === 'MultiReference' ? [] : '');
+        const isNextEmpty = Array.isArray(nextRaw) ? nextRaw.length === 0 : nextRaw === '';
 
-        // On updates, a blank optional summary preserves the staged value
-        if (!field.isRequired && nextRaw === '') {
+        // On updates, a blank optional field preserves the staged value
+        if (!field.isRequired && isNextEmpty) {
           continue;
         }
 
-        if (String(nextRaw) !== String(prevRaw)) {
+        const isDifferent =
+          field.type === 'MultiReference'
+            ? JSON.stringify(nextRaw) !== JSON.stringify(Array.isArray(prevRaw) ? prevRaw : [])
+            : String(nextRaw) !== String(prevRaw);
+
+        if (isDifferent) {
           patchFieldData[field.slug] = nextRaw;
-          let beforeDisplay = String(prevRaw);
+          let beforeDisplay = Array.isArray(prevRaw) ? prevRaw.join(', ') : String(prevRaw);
           if (field.type === 'Reference') {
             const refIdx = referenceIndexes.get(field.slug);
             const prevRef = refIdx?.byId.get(prevRaw);
             if (prevRef) {
               beforeDisplay = `${prevRef.fieldData?.name || prevRaw} (${prevRef.fieldData?.slug || ''})`;
             }
+          } else if (field.type === 'MultiReference' && Array.isArray(prevRaw)) {
+            const refIdx = referenceIndexes.get(field.slug);
+            beforeDisplay = prevRaw
+              .map((id) => {
+                const ref = refIdx?.byId.get(id);
+                return ref ? `${ref.fieldData?.name || id} (${ref.fieldData?.slug || ''})` : id;
+              })
+              .join(', ');
           }
           changedFields.push({
             fieldSlug: field.slug,

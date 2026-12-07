@@ -13,6 +13,8 @@ const state = {
   plan: null,
   filter: 'All',
   searchQuery: '',
+  excludedRows: new Set(),
+  skipConflicts: false,
   previewVisibleRows: [],
   previewRenderedCount: 0,
   job: null,
@@ -37,6 +39,8 @@ const els = {
   globalAlertMsg: document.getElementById('global-alert-message'),
   globalAlertAction: document.getElementById('global-alert-action'),
   selectCollection: document.getElementById('select-collection'),
+  localeSelectWrap: document.getElementById('locale-select-wrap'),
+  selectLocale: document.getElementById('select-locale'),
   btnExportCollection: document.getElementById('btn-export-collection'),
   localeHelper: document.getElementById('locale-helper'),
   dropzone: document.getElementById('dropzone'),
@@ -69,6 +73,8 @@ const els = {
   inputPreviewSearch: document.getElementById('input-preview-search'),
   btnShowAllFilter: document.getElementById('btn-show-all-filter'),
   previewStatusBanner: document.getElementById('preview-status-banner'),
+  skipConflictsWrap: document.getElementById('skip-conflicts-wrap'),
+  chkSkipConflicts: document.getElementById('chk-skip-conflicts'),
   previewScrollBox: document.getElementById('preview-scroll-box'),
   previewRowList: document.getElementById('preview-row-list'),
   previewLoadMoreWrap: document.getElementById('preview-load-more-wrap'),
@@ -234,6 +240,21 @@ async function init() {
       opt.textContent = col.displayName;
       els.selectCollection.appendChild(opt);
     }
+
+    if (Array.isArray(cfg.locales) && cfg.locales.length > 1) {
+      els.localeSelectWrap.hidden = false;
+      els.selectLocale.innerHTML = '';
+      for (const loc of cfg.locales) {
+        const opt = document.createElement('option');
+        opt.value = loc.isPrimary ? 'primary' : loc.cmsLocaleId;
+        opt.textContent = loc.isPrimary ? `${loc.displayName} (Primary)` : loc.displayName;
+        els.selectLocale.appendChild(opt);
+      }
+      state.locale = els.selectLocale.value;
+    } else {
+      els.localeSelectWrap.hidden = true;
+    }
+
     state.collectionId = cfg.collections[0]?.id || null;
     state.plan = null;
     state.job = null;
@@ -429,6 +450,9 @@ async function generatePreview() {
     state.plan = data.plan;
     state.filter = 'All';
     state.searchQuery = '';
+    state.excludedRows = new Set();
+    state.skipConflicts = false;
+    els.chkSkipConflicts.checked = false;
     els.inputPreviewSearch.value = '';
     renderPreviewStep();
     setStep('preview');
@@ -467,23 +491,8 @@ function renderPreviewStep() {
   els.previewFilename.textContent = state.filename || 'upload.csv';
   els.previewFileMeta.textContent = `${plan.counts.total} records · Drafts only`;
 
-  if (plan.counts.conflict > 0) {
-    els.previewStatusBanner.hidden = false;
-    els.previewStatusBanner.className = 'status-banner error';
-    els.previewStatusBanner.textContent = `Import disabled: resolve ${plan.counts.conflict} conflict(s) in your CSV or mapping and generate a fresh preview.`;
-    els.btnCommitImport.disabled = true;
-    els.btnDownloadConflicts.hidden = false;
-  } else if (actionable === 0) {
-    els.previewStatusBanner.hidden = false;
-    els.previewStatusBanner.className = 'status-banner warn';
-    els.previewStatusBanner.textContent = 'Nothing to import: every row is already unchanged in staged CMS.';
-    els.btnCommitImport.disabled = true;
-    els.btnDownloadConflicts.hidden = true;
-  } else {
-    els.previewStatusBanner.hidden = true;
-    els.btnCommitImport.disabled = false;
-    els.btnDownloadConflicts.hidden = true;
-  }
+  els.skipConflictsWrap.hidden = plan.counts.conflict === 0;
+  updateCommitButtonState();
 
   const q = state.searchQuery.trim().toLowerCase();
   state.previewVisibleRows = plan.rows.filter((r) => {
@@ -502,6 +511,34 @@ function renderPreviewStep() {
     return;
   }
   appendPreviewPage();
+}
+
+function updateCommitButtonState() {
+  const plan = state.plan;
+  if (!plan) return;
+  const eligible = plan.rows.filter(
+    (r) => (r.classification === 'Create' || r.classification === 'Update') && !state.excludedRows.has(r.rowNumber)
+  ).length;
+
+  els.btnDownloadConflicts.hidden = plan.counts.conflict === 0;
+
+  if (plan.counts.conflict > 0 && !state.skipConflicts) {
+    els.previewStatusBanner.hidden = false;
+    els.previewStatusBanner.className = 'status-banner error';
+    els.previewStatusBanner.textContent = `Import disabled: resolve ${plan.counts.conflict} conflict(s) or enable "Skip conflict rows" above.`;
+    els.btnCommitImport.disabled = true;
+    els.btnCommitImport.textContent = 'Import drafts';
+  } else if (eligible === 0) {
+    els.previewStatusBanner.hidden = false;
+    els.previewStatusBanner.className = 'status-banner warn';
+    els.previewStatusBanner.textContent = 'Nothing to import: no eligible non-excluded rows remain.';
+    els.btnCommitImport.disabled = true;
+    els.btnCommitImport.textContent = 'Import drafts';
+  } else {
+    els.previewStatusBanner.hidden = true;
+    els.btnCommitImport.disabled = false;
+    els.btnCommitImport.textContent = `Import drafts (${eligible})`;
+  }
 }
 
 function renderPreviewRowCard(r) {
@@ -524,13 +561,22 @@ function renderPreviewRowCard(r) {
       ? `<ul class="issue-list">${r.issues.map((i) => `<li>${escapeHtml(i)}</li>`).join('')}</ul>`
       : '';
 
-  return `<div class="row-card">
-    <div class="row-card-main">
-      <p class="row-card-title">${r.rowNumber}. ${titleText}</p>
-      <p class="row-card-slug">${escapeHtml(r.slug || '(blank)')}</p>
-      ${catLine}
-      ${diffsHtml}
-      ${issuesHtml}
+  const isSelectable = r.classification === 'Create' || r.classification === 'Update';
+  const isExcluded = state.excludedRows.has(r.rowNumber);
+  const checkHtml = isSelectable
+    ? `<input type="checkbox" class="row-exclude-cb" data-row="${r.rowNumber}" ${isExcluded ? '' : 'checked'} aria-label="Include row ${r.rowNumber} in import" />`
+    : '';
+
+  return `<div class="row-card ${isExcluded ? 'excluded' : ''}">
+    <div class="row-card-main row-check-wrap">
+      ${checkHtml}
+      <div>
+        <p class="row-card-title">${r.rowNumber}. ${titleText}</p>
+        <p class="row-card-slug">${escapeHtml(r.slug || '(blank)')}</p>
+        ${catLine}
+        ${diffsHtml}
+        ${issuesHtml}
+      </div>
     </div>
     <span class="badge ${badgeClass}">${escapeHtml(r.classification)}</span>
   </div>`;
@@ -579,7 +625,11 @@ async function commitImport() {
 
   try {
     const { jobId } = await api(`/api/studio/plans/${encodeURIComponent(state.plan.planId)}/commit?async=1`, {
-      method: 'POST'
+      method: 'POST',
+      body: JSON.stringify({
+        excludedRowNumbers: Array.from(state.excludedRows),
+        skipConflicts: state.skipConflicts
+      })
     });
 
     await new Promise((resolve, reject) => {
@@ -799,6 +849,25 @@ els.btnShowAllFilter.addEventListener('click', () => {
   state.searchQuery = '';
   els.inputPreviewSearch.value = '';
   renderPreviewStep();
+});
+
+els.selectLocale.addEventListener('change', () => {
+  state.locale = els.selectLocale.value;
+});
+
+els.chkSkipConflicts.addEventListener('change', () => {
+  state.skipConflicts = els.chkSkipConflicts.checked;
+  updateCommitButtonState();
+});
+
+els.previewRowList.addEventListener('change', (e) => {
+  const cb = e.target;
+  if (!cb.classList?.contains('row-exclude-cb')) return;
+  const rowNum = Number(cb.dataset.row);
+  if (cb.checked) state.excludedRows.delete(rowNum);
+  else state.excludedRows.add(rowNum);
+  cb.closest('.row-card')?.classList.toggle('excluded', !cb.checked);
+  updateCommitButtonState();
 });
 
 els.inputPreviewSearch.addEventListener('input', () => {

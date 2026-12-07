@@ -1,14 +1,44 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { computeSchemaHash } from './planner.js';
 
 /**
  * Per-collection + locale serialization lock & durable job ledger.
  */
 export class ImportCoordinator {
-  constructor() {
+  constructor(options = {}) {
     this.collectionLocks = new Map(); // `${collectionId}:${locale}` -> Promise chain
     this.activePlanLocks = new Set(); // planIds currently executing or already committed
     this.jobs = new Map(); // jobId -> job record
+    this.storePath = options.storePath || process.env.JOBS_STORE_PATH || null;
+    this.loadStoredJobs();
+  }
+
+  loadStoredJobs() {
+    if (!this.storePath) return;
+    try {
+      if (!fs.existsSync(this.storePath)) return;
+      const list = JSON.parse(fs.readFileSync(this.storePath, 'utf8'));
+      if (Array.isArray(list)) {
+        for (const j of list) {
+          if (j?.jobId) this.jobs.set(j.jobId, j);
+        }
+      }
+    } catch {
+      // Ignore corrupt history file
+    }
+  }
+
+  flushStoredJobs() {
+    if (!this.storePath) return;
+    try {
+      fs.mkdirSync(path.dirname(this.storePath), { recursive: true });
+      const recent = this.listJobs().slice(0, 100);
+      fs.writeFileSync(this.storePath, JSON.stringify(recent, null, 2), 'utf8');
+    } catch {
+      // Ignore disk write errors
+    }
   }
 
   async withCollectionLock(collectionId, locale, fn) {
@@ -46,7 +76,8 @@ export class ImportCoordinator {
   /**
    * Execute a reviewed import plan against staged CMS endpoints with isDraft: true.
    */
-  async executePlan({ plan, cmsClient, actor, jobId: customJobId, onProgress }) {
+  async executePlan({ plan, cmsClient, actor, jobId: customJobId, excludedRowNumbers = [], skipConflicts = false, onProgress }) {
+    const excludedSet = new Set(excludedRowNumbers);
     if (!plan) {
       throw Object.assign(new Error('Import plan not found.'), { code: 'PLAN_NOT_FOUND', status: 404 });
     }
@@ -65,14 +96,17 @@ export class ImportCoordinator {
         status: 409
       });
     }
-    if (plan.counts.conflict > 0) {
+    if (!skipConflicts && plan.counts.conflict > 0) {
       throw Object.assign(new Error('Batch contains conflicts. Resolve all conflicts before importing.'), {
         code: 'PLAN_HAS_CONFLICTS',
         status: 400
       });
     }
-    if (plan.counts.create + plan.counts.update === 0) {
-      throw Object.assign(new Error('Nothing to import: all rows are unchanged.'), {
+    const eligibleRows = plan.rows.filter(
+      (r) => (r.classification === 'Create' || r.classification === 'Update') && !excludedSet.has(r.rowNumber)
+    );
+    if (eligibleRows.length === 0) {
+      throw Object.assign(new Error('Nothing to import: no eligible non-excluded rows remain.'), {
         code: 'NOTHING_TO_IMPORT',
         status: 400
       });
@@ -163,8 +197,13 @@ export class ImportCoordinator {
         for (const row of plan.rows) {
           const operationId = `op_${crypto.randomBytes(5).toString('hex')}`;
 
-          if (row.classification === 'Unchanged') {
+          if (row.classification === 'Unchanged' || row.classification === 'Conflict' || excludedSet.has(row.rowNumber)) {
             job.summary.skipped++;
+            const skipReason = excludedSet.has(row.rowNumber)
+              ? 'Excluded by operator.'
+              : row.classification === 'Conflict'
+              ? 'Skipped due to conflict.'
+              : null;
             job.ledger.push({
               operationId,
               rowNumber: row.rowNumber,
@@ -172,7 +211,7 @@ export class ImportCoordinator {
               action: 'skip',
               outcome: 'skipped',
               itemId: row.targetItemId,
-              error: null
+              error: skipReason
             });
             onProgress?.(job);
             continue;
@@ -307,6 +346,7 @@ export class ImportCoordinator {
           job.status = 'completed';
         }
         job.completedAt = new Date().toISOString();
+        this.flushStoredJobs();
         return job;
       });
     } catch (err) {
@@ -315,6 +355,7 @@ export class ImportCoordinator {
       job.status = 'aborted';
       job.completedAt = new Date().toISOString();
       job.error = err.message;
+      this.flushStoredJobs();
       throw err;
     }
   }

@@ -228,6 +228,33 @@ body {
   padding: 3px 0;
 }
 
+.skip-conflicts-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+
+.row-check-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.row-exclude-cb {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.row-card.excluded {
+  opacity: 0.55;
+}
+
 .helper-text {
   margin: 6px 0 0;
   font-size: 12px;
