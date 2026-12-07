@@ -1,0 +1,41 @@
+Title,URL Slug,Description,Category Slug
+Getting Started,getting-started,Updated onboarding checklist.,guides
+API Quickstart,api-quickstart,Build your first authenticated Webflow Data API v2 integration.,guides
+Release Checklist,release-checklist,"Pre-flight QA, SEO, and CMS publishing checks.",release-notes
+Migration Notes,migration-notes,Step-by-step guide for migrating legacy CMS records.,guides
+Webhook Setup,webhook-setup,"Configure retries, signatures, and event payloads.",guides
+CMS Workflow Guide 01,cms-workflow-guide-01,"Detailed documentation for CMS Workflow Guide 01 testing, including ""best practices"" and examples.",guides
+CMS Workflow Guide 02,cms-workflow-guide-02,"Detailed documentation for CMS Workflow Guide 02, including ""best practices"" and examples.",guides
+Platform Release 03,platform-release-03,"Detailed documentation for Platform Release 03, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 04,cms-workflow-guide-04,"Detailed documentation for CMS Workflow Guide 04, including ""best practices"" and examples.",guides
+CMS Workflow Guide 05,cms-workflow-guide-05,"Detailed documentation for CMS Workflow Guide 05, including ""best practices"" and examples.",guides
+Platform Release 06,platform-release-06,"Detailed documentation for Platform Release 06, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 07,cms-workflow-guide-07,"Detailed documentation for CMS Workflow Guide 07, including ""best practices"" and examples.",guides
+CMS Workflow Guide 08,cms-workflow-guide-08,"Detailed documentation for CMS Workflow Guide 08, including ""best practices"" and examples.",guides
+Platform Release 09,platform-release-09,"Detailed documentation for Platform Release 09, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 10,cms-workflow-guide-10,"Detailed documentation for CMS Workflow Guide 10, including ""best practices"" and examples.",guides
+CMS Workflow Guide 11,cms-workflow-guide-11,"Detailed documentation for CMS Workflow Guide 11, including ""best practices"" and examples.",guides
+Platform Release 12,platform-release-12,"Detailed documentation for Platform Release 12, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 13,cms-workflow-guide-13,"Detailed documentation for CMS Workflow Guide 13, including ""best practices"" and examples.",guides
+CMS Workflow Guide 14,cms-workflow-guide-14,"Detailed documentation for CMS Workflow Guide 14, including ""best practices"" and examples.",guides
+Platform Release 15,platform-release-15,"Detailed documentation for Platform Release 15, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 16,cms-workflow-guide-16,"Detailed documentation for CMS Workflow Guide 16, including ""best practices"" and examples.",guides
+CMS Workflow Guide 17,cms-workflow-guide-17,"Detailed documentation for CMS Workflow Guide 17, including ""best practices"" and examples.",guides
+Platform Release 18,platform-release-18,"Detailed documentation for Platform Release 18, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 19,cms-workflow-guide-19,"Detailed documentation for CMS Workflow Guide 19, including ""best practices"" and examples.",guides
+CMS Workflow Guide 20,cms-workflow-guide-20,"Detailed documentation for CMS Workflow Guide 20, including ""best practices"" and examples.",guides
+Platform Release 21,platform-release-21,"Detailed documentation for Platform Release 21, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 22,cms-workflow-guide-22,"Detailed documentation for CMS Workflow Guide 22, including ""best practices"" and examples.",guides
+CMS Workflow Guide 23,cms-workflow-guide-23,"Detailed documentation for CMS Workflow Guide 23, including ""best practices"" and examples.",guides
+Platform Release 24,platform-release-24,"Detailed documentation for Platform Release 24, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 25,cms-workflow-guide-25,"Detailed documentation for CMS Workflow Guide 25, including ""best practices"" and examples.",guides
+CMS Workflow Guide 26,cms-workflow-guide-26,"Detailed documentation for CMS Workflow Guide 26, including ""best practices"" and examples.",guides
+Platform Release 27,platform-release-27,"Detailed documentation for Platform Release 27, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 28,cms-workflow-guide-28,"Detailed documentation for CMS Workflow Guide 28, including ""best practices"" and examples.",guides
+CMS Workflow Guide 29,cms-workflow-guide-29,"Detailed documentation for CMS Workflow Guide 29, including ""best practices"" and examples.",guides
+Platform Release 30,platform-release-30,"Detailed documentation for Platform Release 30, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 31,cms-workflow-guide-31,"Detailed documentation for CMS Workflow Guide 31, including ""best practices"" and examples.",guides
+CMS Workflow Guide 32,cms-workflow-guide-32,"Detailed documentation for CMS Workflow Guide 32, including ""best practices"" and examples.",guides
+Platform Release 33,platform-release-33,"Detailed documentation for Platform Release 33, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 34,cms-workflow-guide-34,"Detailed documentation for CMS Workflow Guide 34, including ""best practices"" and examples.",guides
+CMS Workflow Guide 35,cms-workflow-guide-35,"Detailed documentation for CMS Workflow Guide 35, including ""best practices"" and examples.",guides

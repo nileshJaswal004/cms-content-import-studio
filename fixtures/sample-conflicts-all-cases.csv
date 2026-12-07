@@ -1,0 +1,7 @@
+Title,URL Slug,Description,Category Slug
+Duplicate One,dup-slug,First row with duplicate slug.,guides
+Duplicate Two,DUP-SLUG,Second row with same normalized slug.,guides
+Missing Category,missing-cat-item,Category does not exist in Webflow.,migration
+Invalid Slug Item,Bad Slug!,Contains spaces and exclamation mark.,guides
+Reserved Slug Item,admin,Uses a reserved system slug.,guides
+,blank-name-item,Missing required Title field.,guides

@@ -17,6 +17,19 @@ Ready-to-use fixtures are in `fixtures/` (see [docs/user-guide.md](docs/user-gui
 - `fixtures/sample-resources-conflicts.csv` — 1 Create, 1 Update, 3 Conflicts
 - `fixtures/sample-resources-corrected.csv` — 3 Creates, 1 Update, 0 Conflicts
 - `fixtures/sample-resources-round2.csv` — 2 Creates, 1 Update, 1 Unchanged
+- `fixtures/sample-resources-bulk-40.csv` — 40-row bulk import fixture (within 50-item Starter limit)
+- `fixtures/sample-conflicts-all-cases.csv` — 6-row fixture covering all common conflict triggers
+
+## When Rows Are Flagged as `Conflict`
+Any conflict disables **Import drafts** for the batch until resolved:
+1. **Duplicate input slug in CSV** — flags every row sharing the same normalized (trimmed, lowercased) slug.
+2. **Missing or ambiguous reference** — referenced item slug not found in published non-archived items, or multiple live items share that slug.
+3. **Invalid slug format** — slug is not lowercase hyphenated (`a-z`, `0-9`, `-` only).
+4. **Reserved system slug** — uses `new`, `edit`, `admin`, `api`, `cms`, `index`, `preview`, or `draft`.
+5. **Blank required field** — `Name`, `Slug`, or a required `Reference` is empty.
+6. **Archived target** — matching CMS item is archived in Webflow.
+7. **Live slug reserved by pending edit** — a published live item still holds that slug while its staged draft renamed it.
+8. **Pending staged changes that would be overwritten** — a published live item already has unpublished staged edits that differ from live, and the CSV row would overwrite them.
 
 ## Local Development
 

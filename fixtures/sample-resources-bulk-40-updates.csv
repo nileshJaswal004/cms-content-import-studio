@@ -1,0 +1,41 @@
+Title,URL Slug,Description,Category Slug
+Getting Started,getting-started,Updated onboarding checklist.,guides
+API Quickstart,api-quickstart,Updated v2 guide: authenticate with OAuth or Site API tokens.,guides
+Release Checklist,release-checklist,"Updated v2 checklist: QA, SEO, and staged draft sign-off.",release-notes
+Migration Notes,migration-notes,Updated migration playbook with zero-downtime staging steps.,guides
+Webhook Setup,webhook-setup,"Updated webhook guide: retries, HMAC verification, and payloads.",guides
+CMS Workflow Guide 01,cms-workflow-guide-01,"Updated v2 documentation for CMS Workflow Guide 01, including ""new examples"" and tips.",guides
+CMS Workflow Guide 02,cms-workflow-guide-02,"Updated v2 documentation for CMS Workflow Guide 02, including ""new examples"" and tips.",guides
+Platform Release 03,platform-release-03,"Updated v2 documentation for Platform Release 03, including ""new examples"" and tips.",release-notes
+CMS Workflow Guide 04,cms-workflow-guide-04,"Updated v2 documentation for CMS Workflow Guide 04, including ""new examples"" and tips.",guides
+CMS Workflow Guide 05,cms-workflow-guide-05,"Updated v2 documentation for CMS Workflow Guide 05, including ""new examples"" and tips.",guides
+Platform Release 06,platform-release-06,"Updated v2 documentation for Platform Release 06, including ""new examples"" and tips.",release-notes
+CMS Workflow Guide 07,cms-workflow-guide-07,"Updated v2 documentation for CMS Workflow Guide 07, including ""new examples"" and tips.",guides
+CMS Workflow Guide 08,cms-workflow-guide-08,"Updated v2 documentation for CMS Workflow Guide 08, including ""new examples"" and tips.",guides
+Platform Release 09,platform-release-09,"Updated v2 documentation for Platform Release 09, including ""new examples"" and tips.",release-notes
+CMS Workflow Guide 10,cms-workflow-guide-10,"Updated v2 documentation for CMS Workflow Guide 10, including ""new examples"" and tips.",guides
+CMS Workflow Guide 11,cms-workflow-guide-11,"Updated v2 documentation for CMS Workflow Guide 11, including ""new examples"" and tips.",guides
+Platform Release 12,platform-release-12,"Updated v2 documentation for Platform Release 12, including ""new examples"" and tips.",release-notes
+CMS Workflow Guide 13,cms-workflow-guide-13,"Updated v2 documentation for CMS Workflow Guide 13, including ""new examples"" and tips.",guides
+CMS Workflow Guide 14,cms-workflow-guide-14,"Updated v2 documentation for CMS Workflow Guide 14, including ""new examples"" and tips.",guides
+Platform Release 15,platform-release-15,"Updated v2 documentation for Platform Release 15, including ""new examples"" and tips.",release-notes
+CMS Workflow Guide 16,cms-workflow-guide-16,"Updated v2 documentation for CMS Workflow Guide 16, including ""new examples"" and tips.",guides
+CMS Workflow Guide 17,cms-workflow-guide-17,"Updated v2 documentation for CMS Workflow Guide 17, including ""new examples"" and tips.",guides
+Platform Release 18,platform-release-18,"Updated v2 documentation for Platform Release 18, including ""new examples"" and tips.",release-notes
+CMS Workflow Guide 19,cms-workflow-guide-19,"Updated v2 documentation for CMS Workflow Guide 19, including ""new examples"" and tips.",guides
+CMS Workflow Guide 20,cms-workflow-guide-20,"Updated v2 documentation for CMS Workflow Guide 20, including ""new examples"" and tips.",guides
+Platform Release 21,platform-release-21,"Updated v2 documentation for Platform Release 21, including ""new examples"" and tips.",release-notes
+CMS Workflow Guide 22,cms-workflow-guide-22,"Detailed documentation for CMS Workflow Guide 22, including ""best practices"" and examples.",guides
+CMS Workflow Guide 23,cms-workflow-guide-23,"Detailed documentation for CMS Workflow Guide 23, including ""best practices"" and examples.",guides
+Platform Release 24,platform-release-24,"Detailed documentation for Platform Release 24, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 25,cms-workflow-guide-25,"Detailed documentation for CMS Workflow Guide 25, including ""best practices"" and examples.",guides
+CMS Workflow Guide 26,cms-workflow-guide-26,"Detailed documentation for CMS Workflow Guide 26, including ""best practices"" and examples.",guides
+Platform Release 27,platform-release-27,"Detailed documentation for Platform Release 27, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 28,cms-workflow-guide-28,"Detailed documentation for CMS Workflow Guide 28, including ""best practices"" and examples.",guides
+CMS Workflow Guide 29,cms-workflow-guide-29,"Detailed documentation for CMS Workflow Guide 29, including ""best practices"" and examples.",guides
+Platform Release 30,platform-release-30,"Detailed documentation for Platform Release 30, including ""best practices"" and examples.",release-notes
+CMS Workflow Guide 31,cms-workflow-guide-31,"Detailed documentation for CMS Workflow Guide 31, including ""best practices"" and examples.",guides
+CMS Workflow Guide 32,cms-workflow-guide-32,"Detailed documentation for CMS Workflow Guide 32, including ""best practices"" and examples.",guides
+CMS Workflow Guide 36,cms-workflow-guide-36,"New guide covering CSV escaping, BOM, and UTF-8 limits.",guides
+CMS Workflow Guide 37,cms-workflow-guide-37,"New guide covering conflict resolution and reference lookup.",guides
+Platform Release 36,platform-release-36,"New release notes for SSE progress streaming and Import History.",release-notes

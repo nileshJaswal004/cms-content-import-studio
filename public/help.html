@@ -28,7 +28,18 @@
         <h3>2. Upload &amp; Map CSV Columns</h3>
         <p>Upload a UTF-8 CSV (up to 2 MB and 1,000 data rows). Map your CSV headers to CMS fields—your custom mappings are remembered per site and collection for recurring imports.</p>
         <h3>3. Review Dry-Run Preview</h3>
-        <p>Every row is classified as <strong>Create</strong>, <strong>Update</strong>, <strong>Unchanged</strong>, or <strong>Conflict</strong>. Resolve any conflicts (duplicate slugs, missing references, or pending staged edits) before importing.</p>
+        <p>Every row is classified as <strong>Create</strong>, <strong>Update</strong>, <strong>Unchanged</strong>, or <strong>Conflict</strong>. Any conflict disables importing until resolved.</p>
+        <h3>When Rows Are Flagged as Conflict</h3>
+        <ul>
+          <li><strong>Duplicate input slug in CSV:</strong> Flags every row sharing the same trimmed, lowercased slug.</li>
+          <li><strong>Missing or ambiguous reference:</strong> Referenced slug is not found in published non-archived items, or matches multiple items.</li>
+          <li><strong>Invalid slug format:</strong> Slug must be lowercase hyphenated (<code>a-z</code>, <code>0-9</code>, and <code>-</code> only).</li>
+          <li><strong>Reserved system slug:</strong> Uses <code>new</code>, <code>edit</code>, <code>admin</code>, <code>api</code>, <code>cms</code>, <code>index</code>, <code>preview</code>, or <code>draft</code>.</li>
+          <li><strong>Blank required field:</strong> Required <code>Name</code>, <code>Slug</code>, or <code>Reference</code> is empty.</li>
+          <li><strong>Archived target:</strong> Matching CMS item is archived in Webflow.</li>
+          <li><strong>Live slug reserved by pending edit:</strong> A live item still holds that slug while its staged draft renamed it.</li>
+          <li><strong>Pending staged changes:</strong> A published live item has unpublished draft edits that the import would overwrite.</li>
+        </ul>
         <h3>4. Import Drafts &amp; Publish in Webflow</h3>
         <p>Imports write only staged drafts (<code>isDraft: true</code>) and never auto-publish. Review imported items in Webflow CMS before publishing.</p>
       </div>
