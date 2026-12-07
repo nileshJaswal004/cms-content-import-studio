@@ -16,10 +16,17 @@
       <div class="topbar-meta">
         <select id="select-site" class="input input-compact" aria-label="Active Webflow site" hidden></select>
         <span id="mode-badge" class="meta-text">Loading…</span>
-        <button id="btn-history" type="button" class="btn btn-ghost btn-sm" hidden>Import History</button>
+        <button id="btn-history" type="button" class="btn btn-ghost btn-sm" hidden>History</button>
         <button id="btn-connect-webflow" type="button" class="btn btn-secondary btn-sm">Connect Webflow</button>
-        <button id="btn-use-token" type="button" class="btn btn-ghost btn-sm">Use API Token</button>
-        <button id="btn-disconnect-webflow" type="button" class="btn btn-ghost btn-sm" hidden>Disconnect</button>
+        <details id="account-menu" class="account-menu" hidden>
+          <summary class="btn btn-secondary btn-sm">Account ▾</summary>
+          <div class="account-menu-list" role="menu">
+            <button id="btn-switch-oauth" type="button" class="menu-item" role="menuitem">Switch via OAuth</button>
+            <button id="btn-use-token" type="button" class="menu-item" role="menuitem">Use API Token</button>
+            <hr class="menu-divider" />
+            <button id="btn-disconnect-webflow" type="button" class="menu-item menu-item-danger" role="menuitem">Disconnect</button>
+          </div>
+        </details>
       </div>
     </div>
   </header>

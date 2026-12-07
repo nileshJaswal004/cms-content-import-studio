@@ -25,6 +25,8 @@ const els = {
   modeBadge: document.getElementById('mode-badge'),
   btnHistory: document.getElementById('btn-history'),
   btnConnectWebflow: document.getElementById('btn-connect-webflow'),
+  accountMenu: document.getElementById('account-menu'),
+  btnSwitchOAuth: document.getElementById('btn-switch-oauth'),
   btnUseToken: document.getElementById('btn-use-token'),
   btnDisconnectWebflow: document.getElementById('btn-disconnect-webflow'),
   globalAlert: document.getElementById('global-alert'),
@@ -175,8 +177,10 @@ async function init() {
       els.modeBadge.textContent = 'Disconnected';
       els.modeBadge.className = 'badge badge-conflict';
       els.btnHistory.hidden = true;
+      els.btnConnectWebflow.hidden = false;
       els.btnConnectWebflow.textContent = 'Connect Webflow';
-      els.btnDisconnectWebflow.hidden = true;
+      els.accountMenu.hidden = true;
+      els.accountMenu.open = false;
       els.selectSite.hidden = true;
       els.modalOAuthSection.hidden = !cfg.oauthConfigured;
       els.selectCollection.innerHTML = '';
@@ -192,8 +196,10 @@ async function init() {
     els.localeHelper.textContent = `Primary locale · ${cfg.mode === 'webflow' ? 'Live' : 'Sandbox'}`;
     els.btnHistory.hidden = false;
 
-    els.btnConnectWebflow.textContent = cfg.authenticated ? 'Switch Account' : 'Connect Webflow';
-    els.btnDisconnectWebflow.hidden = !cfg.authenticated;
+    els.btnConnectWebflow.hidden = cfg.authenticated;
+    els.accountMenu.hidden = !cfg.authenticated;
+    els.accountMenu.open = false;
+    els.btnSwitchOAuth.hidden = !cfg.oauthConfigured;
     els.modalOAuthSection.hidden = !cfg.oauthConfigured;
 
     if (cfg.authenticated && Array.isArray(cfg.sites) && cfg.sites.length > 0) {
@@ -826,8 +832,20 @@ function handleConnectClick() {
 
 els.btnConnectWebflow.addEventListener('click', handleConnectClick);
 els.btnConnectCta.addEventListener('click', handleConnectClick);
-els.btnUseToken.addEventListener('click', openTokenModal);
+els.btnSwitchOAuth.addEventListener('click', () => {
+  els.accountMenu.open = false;
+  handleConnectClick();
+});
+els.btnUseToken.addEventListener('click', () => {
+  els.accountMenu.open = false;
+  openTokenModal();
+});
 els.btnUseTokenCta.addEventListener('click', openTokenModal);
+document.addEventListener('click', (e) => {
+  if (els.accountMenu.open && !els.accountMenu.contains(e.target)) {
+    els.accountMenu.open = false;
+  }
+});
 
 els.btnCloseConnect.addEventListener('click', closeConnectModal);
 
