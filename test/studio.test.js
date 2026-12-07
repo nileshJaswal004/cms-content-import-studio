@@ -609,4 +609,55 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('POST /api/studio/collections/:collectionId/fields creates fields and validates inputs', async () => {
+    const cms = new SandboxCmsClient();
+    const { server } = createStudioApp({ cmsClient: cms, requireConnect: false });
+    await new Promise((r) => server.listen(0, r));
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    try {
+      // 1. Create a PlainText field
+      const res1 = await fetch(`${base}/api/studio/collections/col_resources/fields`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          displayName: 'Reading Time',
+          type: 'PlainText',
+          helpText: 'Estimated reading time',
+          isRequired: false
+        })
+      });
+      assert.equal(res1.status, 201);
+      const data1 = await res1.json();
+      assert.equal(data1.field.slug, 'reading-time');
+      assert.equal(data1.field.type, 'PlainText');
+      assert.ok(data1.schema.fields.some((f) => f.slug === 'reading-time'));
+
+      // 2. Reject Option field with no choices
+      const badOpt = await fetch(`${base}/api/studio/collections/col_resources/fields`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName: 'Level', type: 'Option', metadata: { options: [] } })
+      });
+      assert.equal(badOpt.status, 400);
+
+      // 3. Create valid Option field
+      const res2 = await fetch(`${base}/api/studio/collections/col_resources/fields`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          displayName: 'Difficulty Level',
+          type: 'Option',
+          metadata: { options: [{ name: 'Beginner' }, { name: 'Advanced' }] }
+        })
+      });
+      assert.equal(res2.status, 201);
+      const data2 = await res2.json();
+      assert.equal(data2.field.slug, 'difficulty-level');
+      assert.equal(data2.field.validations.options.length, 2);
+    } finally {
+      server.close();
+    }
+  });
 });

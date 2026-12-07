@@ -415,6 +415,20 @@ body {
 .badge-conflict, .badge-failed, .badge-uncertain { background: var(--conflict-bg); color: var(--conflict-fg); }
 
 /* Mapping */
+.section-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
 .mapping-layout {
   display: grid;
   grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);

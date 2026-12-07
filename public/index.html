@@ -121,8 +121,13 @@
 
         <div class="mapping-layout">
           <div>
-            <h3 class="section-subtitle">Field mapping</h3>
-            <p class="muted text-sm">One source column per CMS field. Required fields must be mapped.</p>
+            <div class="section-header-row">
+              <div>
+                <h3 class="section-subtitle" style="margin-bottom: 2px">Field mapping</h3>
+                <p class="muted text-sm" style="margin-top: 0">One source column per CMS field. Required fields must be mapped.</p>
+              </div>
+              <button id="btn-open-create-field" type="button" class="btn btn-secondary btn-sm">+ New CMS field</button>
+            </div>
             <div id="mapping-rows" class="mapping-list"></div>
           </div>
 
@@ -325,6 +330,80 @@
         <div id="connect-error" class="status-banner error" hidden></div>
         <div class="action-bar" style="margin-top: 12px">
           <button id="btn-submit-token" type="submit" class="btn btn-primary" style="width: 100%">Connect</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Create CMS Field Modal -->
+  <div id="modal-create-field" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-create-field-title">
+      <div class="modal-header">
+        <div>
+          <h2 id="modal-create-field-title" class="section-subtitle">Create CMS field</h2>
+          <p class="muted text-sm">Adds a new field directly to your Webflow collection schema.</p>
+        </div>
+        <button id="btn-close-create-field" type="button" class="btn btn-ghost btn-sm" aria-label="Close modal">✕</button>
+      </div>
+
+      <form id="form-create-field">
+        <div class="form-group">
+          <label for="input-field-name">Display name</label>
+          <input id="input-field-name" type="text" class="input" placeholder="e.g. Reading Time, Author Bio" required />
+        </div>
+
+        <div class="form-group">
+          <label for="select-field-type">Field type</label>
+          <select id="select-field-type" class="input">
+            <option value="PlainText">Plain text</option>
+            <option value="RichText">Rich text (HTML)</option>
+            <option value="Number">Number</option>
+            <option value="Switch">Switch (true / false)</option>
+            <option value="DateTime">Date / Time</option>
+            <option value="Image">Image URL</option>
+            <option value="MultiImage">Multi-image URLs</option>
+            <option value="Link">Link (URL)</option>
+            <option value="Email">Email</option>
+            <option value="Phone">Phone</option>
+            <option value="Color">Color (Hex)</option>
+            <option value="VideoLink">Video link</option>
+            <option value="Option">Option (dropdown)</option>
+            <option value="Reference">Reference (single item)</option>
+            <option value="MultiReference">Multi-reference</option>
+          </select>
+        </div>
+
+        <div id="group-field-options" class="form-group" hidden>
+          <label for="input-field-options">Option choices (comma-separated)</label>
+          <input id="input-field-options" type="text" class="input" placeholder="e.g. Beginner, Intermediate, Advanced" />
+        </div>
+
+        <div id="group-field-ref" class="form-group" hidden>
+          <label for="select-field-ref-collection">Target collection</label>
+          <select id="select-field-ref-collection" class="input"></select>
+        </div>
+
+        <div class="form-group">
+          <label for="select-field-csv-col">Map to CSV column (optional)</label>
+          <select id="select-field-csv-col" class="input"></select>
+        </div>
+
+        <div class="form-group">
+          <label for="input-field-help">Help text (optional)</label>
+          <input id="input-field-help" type="text" class="input" placeholder="Shown to editors in Webflow CMS" />
+        </div>
+
+        <label class="checkbox-row" style="margin-bottom: 12px">
+          <input id="input-field-required" type="checkbox" />
+          <span>Mark as required field</span>
+        </label>
+
+        <div id="create-field-error" class="status-banner error" hidden></div>
+
+        <div class="action-bar" style="margin-top: 12px">
+          <button id="btn-submit-create-field" type="submit" class="btn btn-primary" style="width: 100%">
+            Create field in Webflow
+          </button>
         </div>
       </form>
     </div>

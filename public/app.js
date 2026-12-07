@@ -107,7 +107,22 @@ const els = {
   inputWebflowToken: document.getElementById('input-webflow-token'),
   connectError: document.getElementById('connect-error'),
   btnSubmitToken: document.getElementById('btn-submit-token'),
-  btnCloseConnect: document.getElementById('btn-close-connect')
+  btnCloseConnect: document.getElementById('btn-close-connect'),
+  btnOpenCreateField: document.getElementById('btn-open-create-field'),
+  modalCreateField: document.getElementById('modal-create-field'),
+  btnCloseCreateField: document.getElementById('btn-close-create-field'),
+  formCreateField: document.getElementById('form-create-field'),
+  inputFieldName: document.getElementById('input-field-name'),
+  selectFieldType: document.getElementById('select-field-type'),
+  groupFieldOptions: document.getElementById('group-field-options'),
+  inputFieldOptions: document.getElementById('input-field-options'),
+  groupFieldRef: document.getElementById('group-field-ref'),
+  selectFieldRefCollection: document.getElementById('select-field-ref-collection'),
+  selectFieldCsvCol: document.getElementById('select-field-csv-col'),
+  inputFieldHelp: document.getElementById('input-field-help'),
+  inputFieldRequired: document.getElementById('input-field-required'),
+  createFieldError: document.getElementById('create-field-error'),
+  btnSubmitCreateField: document.getElementById('btn-submit-create-field')
 };
 
 function announce(msg) {
@@ -292,6 +307,7 @@ async function handleCsvInput(filename, csvText) {
     state.filename = data.filename;
     state.csvText = csvText;
     state.headers = data.headers;
+    state.totalRows = data.totalRows;
     state.sampleRows = data.sampleRows;
     state.schema = data.schema;
     state.mapping = loadSavedMapping(state.config?.siteId, state.collectionId, data.headers, data.suggestedMapping);
@@ -307,7 +323,7 @@ async function handleCsvInput(filename, csvText) {
   }
 }
 
-function renderMappingStep(totalRows) {
+function renderMappingStep(totalRows = state.totalRows || 0) {
   els.mapFileSummary.textContent = `${state.filename} — ${totalRows} data rows, ${state.headers.length} columns`;
 
   els.mappingRows.innerHTML = '';
@@ -893,6 +909,7 @@ document.querySelectorAll('.step-item').forEach((el) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!els.modalConnect.hidden) closeConnectModal();
+    if (!els.modalCreateField.hidden) closeCreateFieldModal();
     if (els.accountMenu.open) els.accountMenu.open = false;
     if (els.connectMenu.open) els.connectMenu.open = false;
   }
@@ -1125,6 +1142,147 @@ function openTokenModal() {
   els.modalConnect.hidden = false;
   els.inputWebflowToken.focus();
 }
+
+let createFieldCsvManuallyPicked = false;
+
+function syncCreateFieldTypeUI() {
+  const type = els.selectFieldType.value;
+  els.groupFieldOptions.hidden = type !== 'Option';
+  els.groupFieldRef.hidden = type !== 'Reference' && type !== 'MultiReference';
+}
+
+function openCreateFieldModal() {
+  if (!state.collectionId) return;
+  createFieldCsvManuallyPicked = false;
+  els.createFieldError.hidden = true;
+  els.formCreateField.reset();
+  els.selectFieldType.value = 'PlainText';
+  syncCreateFieldTypeUI();
+
+  // Populate target collections for Reference/MultiReference
+  els.selectFieldRefCollection.innerHTML = '';
+  const cols = (state.collections || []).filter((c) => c.id !== state.collectionId);
+  for (const col of cols.length ? cols : state.collections || []) {
+    const opt = document.createElement('option');
+    opt.value = col.id;
+    opt.textContent = col.displayName;
+    els.selectFieldRefCollection.appendChild(opt);
+  }
+
+  // Populate CSV column dropdown (prefer unmapped columns first, but allow any)
+  els.selectFieldCsvCol.innerHTML = '';
+  const noneOpt = document.createElement('option');
+  noneOpt.value = '';
+  noneOpt.textContent = '— Do not map yet —';
+  els.selectFieldCsvCol.appendChild(noneOpt);
+  for (const h of state.headers || []) {
+    const opt = document.createElement('option');
+    opt.value = h;
+    opt.textContent = h;
+    els.selectFieldCsvCol.appendChild(opt);
+  }
+
+  els.modalCreateField.hidden = false;
+  els.inputFieldName.focus();
+}
+
+function closeCreateFieldModal() {
+  els.modalCreateField.hidden = true;
+  els.createFieldError.hidden = true;
+}
+
+els.btnOpenCreateField?.addEventListener('click', openCreateFieldModal);
+els.btnCloseCreateField?.addEventListener('click', closeCreateFieldModal);
+els.modalCreateField?.addEventListener('click', (e) => {
+  if (e.target === els.modalCreateField) closeCreateFieldModal();
+});
+els.selectFieldType?.addEventListener('change', syncCreateFieldTypeUI);
+els.selectFieldCsvCol?.addEventListener('change', () => {
+  createFieldCsvManuallyPicked = true;
+});
+els.inputFieldName?.addEventListener('input', () => {
+  if (createFieldCsvManuallyPicked) return;
+  const normalized = els.inputFieldName.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+  if (!normalized) {
+    els.selectFieldCsvCol.value = '';
+    return;
+  }
+  const match = (state.headers || []).find(
+    (h) => h.toLowerCase().replace(/[^a-z0-9]+/g, '') === normalized
+  );
+  if (match) els.selectFieldCsvCol.value = match;
+});
+
+els.formCreateField?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const displayName = els.inputFieldName.value.trim();
+  const type = els.selectFieldType.value;
+  const helpText = els.inputFieldHelp.value.trim();
+  const isRequired = els.inputFieldRequired.checked;
+  const csvCol = els.selectFieldCsvCol.value;
+
+  if (!displayName) {
+    els.createFieldError.textContent = 'Please enter a display name.';
+    els.createFieldError.hidden = false;
+    return;
+  }
+
+  const payload = { displayName, type, isRequired };
+  if (helpText) payload.helpText = helpText;
+
+  if (type === 'Option') {
+    const options = els.inputFieldOptions.value
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((name) => ({ name }));
+    if (options.length === 0) {
+      els.createFieldError.textContent = 'Enter at least one option choice (comma-separated).';
+      els.createFieldError.hidden = false;
+      return;
+    }
+    payload.metadata = { options };
+  } else if (type === 'Reference' || type === 'MultiReference') {
+    const refCollectionId = els.selectFieldRefCollection.value;
+    if (!refCollectionId) {
+      els.createFieldError.textContent = 'Select a target collection for the reference field.';
+      els.createFieldError.hidden = false;
+      return;
+    }
+    payload.metadata = { collectionId: refCollectionId };
+  }
+
+  els.createFieldError.hidden = true;
+  els.btnSubmitCreateField.disabled = true;
+  els.btnSubmitCreateField.textContent = 'Creating field…';
+
+  try {
+    const data = await api(`/api/studio/collections/${encodeURIComponent(state.collectionId)}/fields`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+
+    state.schema = data.schema;
+    if (csvCol) {
+      state.mapping[data.field.slug] = csvCol;
+      saveMapping(state.config?.siteId, state.collectionId, state.mapping);
+    }
+    if (state.plan) {
+      await api(`/api/studio/plans/${encodeURIComponent(state.plan.planId)}/invalidate`, { method: 'POST' }).catch(() => {});
+      state.plan = null;
+    }
+
+    renderMappingStep();
+    closeCreateFieldModal();
+    announce(`Created field "${data.field.displayName}" in Webflow.`);
+  } catch (err) {
+    els.createFieldError.textContent = err.message;
+    els.createFieldError.hidden = false;
+  } finally {
+    els.btnSubmitCreateField.disabled = false;
+    els.btnSubmitCreateField.textContent = 'Create field in Webflow';
+  }
+});
 
 function handleConnectClick() {
   if (state.config?.oauthConfigured) {

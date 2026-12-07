@@ -192,6 +192,45 @@ export class SandboxCmsClient {
     return structuredClone(updated);
   }
 
+  async createCollectionField(collectionId, fieldSpec) {
+    const col = this.collections.get(collectionId);
+    if (!col) throw new Error(`Collection "${collectionId}" not found.`);
+
+    const displayName = String(fieldSpec.displayName || '').trim();
+    if (!displayName) throw new Error('Field displayName is required.');
+
+    const baseSlug = displayName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'custom-field';
+
+    let slug = baseSlug;
+    let suffix = 2;
+    const existingSlugs = new Set(col.fields.map((f) => f.slug));
+    while (existingSlugs.has(slug)) {
+      slug = `${baseSlug}-${suffix++}`;
+    }
+
+    const field = {
+      id: `fld_${crypto.randomBytes(6).toString('hex')}`,
+      slug,
+      displayName,
+      type: fieldSpec.type,
+      isRequired: Boolean(fieldSpec.isRequired),
+      isEditable: true
+    };
+    if (fieldSpec.helpText) field.helpText = String(fieldSpec.helpText).trim();
+    if (fieldSpec.metadata?.collectionId) {
+      field.validations = { collectionId: fieldSpec.metadata.collectionId };
+    } else if (fieldSpec.metadata?.options) {
+      field.validations = { options: fieldSpec.metadata.options };
+    }
+
+    col.fields.push(field);
+    col.schemaVersion = `${col.id}-${Date.now()}`;
+    return structuredClone(field);
+  }
+
   getCmsDashboardUrl(collectionId) {
     return `https://webflow.com/design/${this.siteId}?cmsCollection=${encodeURIComponent(collectionId)}`;
   }

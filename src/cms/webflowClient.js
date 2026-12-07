@@ -173,6 +173,20 @@ export class WebflowCmsClient {
     });
   }
 
+  async createCollectionField(collectionId, fieldSpec) {
+    const body = {
+      displayName: fieldSpec.displayName,
+      type: fieldSpec.type,
+      isRequired: Boolean(fieldSpec.isRequired)
+    };
+    if (fieldSpec.helpText) body.helpText = fieldSpec.helpText;
+    if (fieldSpec.metadata) body.metadata = fieldSpec.metadata;
+    return this.request(`/collections/${encodeURIComponent(collectionId)}/fields`, {
+      method: 'POST',
+      body
+    });
+  }
+
   getCmsDashboardUrl() {
     return `https://webflow.com/dashboard/sites/${encodeURIComponent(this.siteId)}`;
   }

@@ -467,6 +467,63 @@ export function createStudioApp(options = {}) {
           return;
         }
 
+        const createFieldMatch = pathname.match(/^\/api\/studio\/collections\/([^/]+)\/fields$/);
+        if (createFieldMatch && req.method === 'POST') {
+          const collectionId = decodeURIComponent(createFieldMatch[1]);
+          assertAllowedCollection(collectionId, ctx.allowedCols);
+          const body = await readJsonBody(req);
+          const displayName = String(body.displayName || '').trim();
+          const type = String(body.type || '').trim();
+          const helpText = body.helpText ? String(body.helpText).trim() : '';
+          const isRequired = Boolean(body.isRequired);
+
+          const allowedTypes = new Set([
+            'PlainText', 'RichText', 'Image', 'MultiImage', 'VideoLink',
+            'Link', 'Email', 'Phone', 'Number', 'DateTime',
+            'Switch', 'Color', 'Option', 'Reference', 'MultiReference'
+          ]);
+
+          if (!displayName) {
+            sendJson(res, 400, { error: 'Field display name is required.' });
+            return;
+          }
+          if (!allowedTypes.has(type)) {
+            sendJson(res, 400, { error: `Unsupported field type "${type}".` });
+            return;
+          }
+
+          let metadata;
+          if (type === 'Option') {
+            const rawOpts = Array.isArray(body.metadata?.options) ? body.metadata.options : [];
+            const options = rawOpts
+              .map((o) => ({ name: String(o?.name ?? o ?? '').trim() }))
+              .filter((o) => o.name.length > 0);
+            if (options.length === 0) {
+              sendJson(res, 400, { error: 'Option fields require at least one choice.' });
+              return;
+            }
+            metadata = { options };
+          } else if (type === 'Reference' || type === 'MultiReference') {
+            const refCollectionId = String(body.metadata?.collectionId || '').trim();
+            if (!refCollectionId) {
+              sendJson(res, 400, { error: `${type} fields require a target collection.` });
+              return;
+            }
+            metadata = { collectionId: refCollectionId };
+          }
+
+          const field = await ctx.cmsClient.createCollectionField(collectionId, {
+            displayName,
+            type,
+            isRequired,
+            helpText: helpText || undefined,
+            metadata
+          });
+          const schema = await ctx.cmsClient.getCollectionSchema(collectionId);
+          sendJson(res, 201, { field, schema });
+          return;
+        }
+
         const exportMatch = pathname.match(/^\/api\/studio\/collections\/([^/]+)\/export$/);
         if (exportMatch && req.method === 'GET') {
           const collectionId = decodeURIComponent(exportMatch[1]);
