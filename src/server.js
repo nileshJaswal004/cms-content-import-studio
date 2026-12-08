@@ -192,7 +192,11 @@ export function createStudioApp(options = {}) {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
 
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-    const pathname = url.pathname;
+    let pathname = url.pathname;
+    if (pathname === '/api/index' && url.searchParams.has('__path')) {
+      pathname = url.searchParams.get('__path') || '/';
+      if (!pathname.startsWith('/')) pathname = `/${pathname}`;
+    }
 
     try {
       // Redirect root to /cms-content-import-studio
