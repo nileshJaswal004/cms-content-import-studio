@@ -313,7 +313,13 @@ async function handleCsvInput(filename, csvText) {
     state.totalRows = data.totalRows;
     state.sampleRows = data.sampleRows;
     state.schema = data.schema;
-    state.mapping = loadSavedMapping(state.config?.siteId, state.collectionId, data.headers, data.suggestedMapping);
+    state.mapping = loadSavedMapping(
+      state.config?.siteId,
+      state.collectionId,
+      data.headers,
+      data.suggestedMapping,
+      data.schema?.fields
+    );
 
     renderMappingStep(data.totalRows);
     setStep('map');
@@ -428,14 +434,16 @@ function validateMappingClient() {
   return true;
 }
 
-function loadSavedMapping(siteId, collectionId, headers, suggested) {
+function loadSavedMapping(siteId, collectionId, headers, suggested, schemaFields = []) {
   try {
     const raw = localStorage.getItem(`wf_mapping:${siteId || 'default'}:${collectionId}`);
     if (!raw) return suggested;
     const saved = JSON.parse(raw);
     const headerSet = new Set(headers);
+    const validSlugs = new Set((schemaFields || []).map((f) => f.slug));
     const merged = { ...suggested };
     for (const [fieldSlug, colName] of Object.entries(saved)) {
+      if (validSlugs.size > 0 && !validSlugs.has(fieldSlug)) continue;
       if (colName === '' || headerSet.has(colName)) {
         merged[fieldSlug] = colName;
       }
@@ -1259,8 +1267,8 @@ function inferFieldType(header, sampleRows) {
 function renderSuggestedFields() {
   if (!els.suggestedFieldsWrap || !els.suggestedFieldsList) return;
   const mappedCols = new Set(
-    Object.values(state.mapping || {})
-      .map((v) => (v || '').trim())
+    (state.schema?.fields || [])
+      .map((f) => (state.mapping?.[f.slug] || '').trim())
       .filter(Boolean)
   );
 
