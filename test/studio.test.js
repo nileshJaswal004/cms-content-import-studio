@@ -660,4 +660,18 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
       server.close();
     }
   });
+
+  it('returns empty array from listLiveItems when Webflow returns 404 for unpublished collection', async () => {
+    const client = new WebflowCmsClient({
+      token: 'tok_test',
+      siteId: 'site_unpub',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ message: 'Requested resource not found', code: 'resource_not_found' }),
+          { status: 404 }
+        )
+    });
+    const items = await client.listLiveItems('col_unpub', 'primary');
+    assert.deepEqual(items, []);
+  });
 });

@@ -134,7 +134,12 @@ export class WebflowCmsClient {
   }
 
   async listLiveItems(collectionId, locale) {
-    return this.paginateItems(`/collections/${encodeURIComponent(collectionId)}/items/live`, locale);
+    try {
+      return await this.paginateItems(`/collections/${encodeURIComponent(collectionId)}/items/live`, locale);
+    } catch (err) {
+      if (err.status === 404) return [];
+      throw err;
+    }
   }
 
   async getStagedItem(collectionId, itemId, locale) {
