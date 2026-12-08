@@ -616,7 +616,8 @@ export function createStudioApp(options = {}) {
             locale,
             parsedCsv,
             mapping: body.mapping || {},
-            actor
+            actor,
+            ignoreMissingOptionalRefs: Boolean(body.ignoreMissingOptionalRefs)
           });
           planStore.save(plan);
 

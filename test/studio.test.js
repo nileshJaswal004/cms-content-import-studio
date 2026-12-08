@@ -674,4 +674,44 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
     const items = await client.listLiveItems('col_unpub', 'primary');
     assert.deepEqual(items, []);
   });
+
+  it('leaves missing optional MultiReference slugs empty when ignoreMissingOptionalRefs is true', async () => {
+    const cms = new SandboxCmsClient();
+    await cms.createCollectionField('col_resources', {
+      displayName: 'Authors',
+      type: 'MultiReference',
+      isRequired: false,
+      metadata: { collectionId: 'col_resource_categories' }
+    });
+
+    const csv = parseCsv(
+      Buffer.from(
+        'Name,Slug,Category,Authors\n' +
+          'Post A,post-a,guides,guides; unknown-author\n' +
+          'Post B,post-b,guides,missing-only\n',
+        'utf8'
+      )
+    );
+    const mapping = {
+      name: 'Name',
+      slug: 'Slug',
+      category: 'Category',
+      authors: 'Authors'
+    };
+
+    const plan = await buildImportPlan({
+      cmsClient: cms,
+      collectionId: 'col_resources',
+      locale: 'en',
+      parsedCsv: csv,
+      mapping,
+      actor: 'alice',
+      ignoreMissingOptionalRefs: true
+    });
+
+    assert.equal(plan.counts.conflict, 0);
+    assert.equal(plan.counts.create, 2);
+    assert.deepEqual(plan.rows[0].patchFieldData.authors, ['item_cat_guides']);
+    assert.deepEqual(plan.rows[1].patchFieldData.authors, []);
+  });
 });

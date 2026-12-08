@@ -132,6 +132,7 @@ export async function buildImportPlan({
   parsedCsv,
   mapping,
   actor,
+  ignoreMissingOptionalRefs = false,
   ttlMs = DEFAULT_PLAN_TTL_MS
 }) {
   const schema = await cmsClient.getCollectionSchema(collectionId);
@@ -273,6 +274,10 @@ export async function buildImportPlan({
         }
         const refItem = refIdx.bySlug.get(refSlug);
         if (!refItem) {
+          if (ignoreMissingOptionalRefs && !field.isRequired) {
+            displayValues[field.slug] = '';
+            continue;
+          }
           issues.push(`Referenced ${field.displayName} "${refSlug}" was not found in published non-archived items.`);
           continue;
         }
@@ -314,7 +319,9 @@ export async function buildImportPlan({
           } else {
             const refItem = refIdx.bySlug.get(rSlug);
             if (!refItem) {
-              issues.push(`Referenced ${field.displayName} "${rSlug}" was not found in published non-archived items.`);
+              if (!ignoreMissingOptionalRefs || field.isRequired) {
+                issues.push(`Referenced ${field.displayName} "${rSlug}" was not found in published non-archived items.`);
+              }
             } else {
               resolvedIds.push(refItem.id);
               labels.push(`${refItem.fieldData?.name || rSlug} (${rSlug})`);

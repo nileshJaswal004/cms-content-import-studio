@@ -125,7 +125,8 @@ const els = {
   btnSubmitCreateField: document.getElementById('btn-submit-create-field'),
   suggestedFieldsWrap: document.getElementById('suggested-fields-wrap'),
   suggestedFieldsCount: document.getElementById('suggested-fields-count'),
-  suggestedFieldsList: document.getElementById('suggested-fields-list')
+  suggestedFieldsList: document.getElementById('suggested-fields-list'),
+  chkIgnoreMissingRefs: document.getElementById('chk-ignore-missing-refs')
 };
 
 function announce(msg) {
@@ -477,6 +478,7 @@ async function generatePreview() {
         locale: state.locale,
         csvText: state.csvText,
         mapping: state.mapping,
+        ignoreMissingOptionalRefs: Boolean(els.chkIgnoreMissingRefs?.checked),
         previousPlanId
       })
     });
