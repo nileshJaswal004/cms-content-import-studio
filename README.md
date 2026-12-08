@@ -1,16 +1,17 @@
 # CMS Content Import Studio
 
-A Webflow CMS Content Import Studio that lets content teams upload a UTF-8 CSV, map columns to CMS fields, review a dry-run diff preview (`Create`, `Update`, `Unchanged`, `Conflict`), and commit staged drafts (`isDraft: true`) without altering published live content.
+A Webflow CMS Content Import Studio that lets content teams upload a UTF-8 CSV, map columns (or create missing CMS fields directly), review a dry-run diff preview (`Create`, `Update`, `Unchanged`, `Conflict`), and commit staged drafts (`isDraft: true`) without altering published live content.
 
-- **Live App (Render):** [https://cms-content-import-studio.onrender.com/cms-content-import-studio](https://cms-content-import-studio.onrender.com/cms-content-import-studio)
+- **Live App (Railway):** [https://cms-content-import-studio-production-b3fe1f12.up.railway.app/cms-content-import-studio](https://cms-content-import-studio-production-b3fe1f12.up.railway.app/cms-content-import-studio)
 - **Full User Guide & Demo CSVs:** [docs/user-guide.md](docs/user-guide.md)
 - **Architecture & Approach:** [docs/task-analysis-and-approach.md](docs/task-analysis-and-approach.md)
 
 ## Features
-- **Webflow OAuth 2.0 & API Token Auth**: Connect with 1-click Webflow OAuth or paste a Webflow Site/Workspace API token into an AES-256-GCM encrypted `HttpOnly` cookie session, switch sites in the top bar, and disconnect anytime.
-- **Strict UTF-8 CSV Parser**: Handles UTF-8 BOM, quoted commas, escaped quotes (`""`), and multiline cells; enforces 2 MB / 1,000 data-row limits and rejects blank/duplicate headers or inconsistent row lengths.
-- **Dry-Run Preview & Conflict Detection**: Classifies every row (`Create`, `Update`, `Unchanged`, `Conflict`) with `before → after` diffs, category reference resolution, and progressive 25-row infinite scroll.
-- **Staged Drafts Only (`isDraft: true`)**: Writes only to Webflow staged endpoints, checks for CMS drift and stale/expired plans before committing, honors `Retry-After`, and reconciles uncertain writes.
+- **Webflow OAuth 2.0 & API Token Auth**: Connect with 1-click Webflow OAuth or paste a Webflow Site/Workspace API token into an AES-256-GCM encrypted `HttpOnly` cookie session, switch authorized sites and locales in the top bar, and disconnect anytime.
+- **Strict UTF-8 CSV Parser**: Handles UTF-8 BOM, quoted commas, escaped quotes (`""`), and multiline cells; enforces configurable **10 MB / 1,000 data-row** defaults (`MAX_CSV_MB` / `MAX_CSV_ROWS`) and rejects blank/duplicate headers or inconsistent row lengths.
+- **Smart Column Mapping & Field Creation**: Auto-suggests column mappings, persists mappings per collection, downloads starter CSV templates, exports existing collections, and lets you **create new Webflow CMS fields** directly from unmapped CSV columns with auto-detected types.
+- **Dry-Run Preview & Conflict Detection**: Classifies every row (`Create`, `Update`, `Unchanged`, `Conflict`) with `before → after` diffs, `Reference` & `MultiReference` slug resolution, an optional toggle to leave missing optional references empty, and progressive 25-row infinite scroll.
+- **Staged Drafts Only (`isDraft: true`)**: Writes only to Webflow staged endpoints, checks for CMS drift and stale/expired plans before committing, streams live SSE progress, honors `429 Retry-After`, halts fast on Webflow CMS plan item limits, reconciles uncertain writes, and keeps persistent import history (`JOBS_STORE_PATH`).
 
 ## Demo CSVs
 Ready-to-use fixtures are in `fixtures/` (see [docs/user-guide.md](docs/user-guide.md) for expected results and edge-case CSVs):
@@ -43,6 +44,8 @@ Optional `.env` variables (auto-loaded on startup when present):
 - `REQUIRE_CONNECT=true` — Start disconnected until authenticated via OAuth or API token.
 - `WEBFLOW_CLIENT_ID`, `WEBFLOW_CLIENT_SECRET`, `SESSION_SECRET` — Enable Webflow OAuth 2.0.
 - `WEBFLOW_API_TOKEN`, `WEBFLOW_SITE_ID`, `ALLOWED_COLLECTION_IDS` — Optional default Webflow connection when `REQUIRE_CONNECT` is not `true`.
+- `MAX_CSV_MB`, `MAX_CSV_ROWS` — Optional CSV size/row limits (default `10` MB and `1000` rows).
+- `JOBS_STORE_PATH` — Optional file path for persistent import job history.
 
 ## Running Tests
 
