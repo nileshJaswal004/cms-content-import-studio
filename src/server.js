@@ -797,7 +797,7 @@ export function createStudioApp(options = {}) {
   }
 
   const server = http.createServer(handleRequest);
-  return { server, cmsClient, planStore, coordinator, mode };
+  return { server, handleRequest, cmsClient, planStore, coordinator, mode };
 }
 
 // Start server if invoked directly
