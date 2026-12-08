@@ -726,20 +726,35 @@ function renderResultsStep() {
   const unresolvedCount = job.summary.failed + job.summary.uncertain;
   const isPartial = unresolvedCount > 0 && job.summary.completed > 0;
 
-  els.headingResults.textContent = isPartial ? 'Import partially completed' : 'Import completed';
-  els.resultsMeta.textContent = isPartial
-    ? 'Review the results before retrying unconfirmed records.'
-    : `${job.summary.completed} of ${job.summary.total} records applied as staged drafts.`;
+  if (job.limitReached) {
+    els.headingResults.textContent = 'Webflow CMS item limit reached';
+    els.resultsMeta.textContent =
+      job.limitMessage || 'Maximum CMS items allowed on your current Webflow plan reached.';
+    els.resultsBanner.hidden = false;
+    els.resultsBannerTitle.textContent = `Maximum CMS items limit reached (${job.summary.completed} of ${job.summary.total} applied)`;
+    els.resultsBannerSub.textContent =
+      'Remaining new items were skipped without sending extra requests. Upgrade to CMS Hosting in Webflow to import the rest.';
+    showAlert(
+      'Maximum CMS items limit reached',
+      job.limitMessage || 'Add CMS Hosting in Webflow to create more items.',
+      'warn'
+    );
+  } else {
+    els.headingResults.textContent = isPartial ? 'Import partially completed' : 'Import completed';
+    els.resultsMeta.textContent = isPartial
+      ? 'Review the results before retrying unconfirmed records.'
+      : `${job.summary.completed} of ${job.summary.total} records applied as staged drafts.`;
 
-  els.resultsBanner.hidden = false;
-  els.resultsBannerTitle.textContent = `${job.summary.completed} of ${job.summary.total} records applied`;
-  els.resultsBannerSub.textContent = isPartial
-    ? 'Retry only the failed and skipped rows after a fresh preview.'
-    : 'Live published items remain unchanged until published in Webflow CMS.';
+    els.resultsBanner.hidden = false;
+    els.resultsBannerTitle.textContent = `${job.summary.completed} of ${job.summary.total} records applied`;
+    els.resultsBannerSub.textContent = isPartial
+      ? 'Retry only the failed and skipped rows after a fresh preview.'
+      : 'Live published items remain unchanged until published in Webflow CMS.';
+  }
 
   els.linkWebflowCms.href = job.cmsDashboardUrl;
-  els.linkWebflowCms.hidden = isPartial;
-  els.btnReviewRemaining.hidden = !isPartial;
+  els.linkWebflowCms.hidden = isPartial || Boolean(job.limitReached);
+  els.btnReviewRemaining.hidden = !(isPartial || job.limitReached);
 
   state.resultsLedger = job.ledger;
   state.resultsRenderedCount = 0;

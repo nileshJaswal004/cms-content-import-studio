@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { parseCsv, CsvParseError } from '../src/csv/parser.js';
 import { SandboxCmsClient } from '../src/cms/sandboxClient.js';
-import { WebflowCmsClient } from '../src/cms/webflowClient.js';
+import { WebflowCmsClient, WebflowApiError } from '../src/cms/webflowClient.js';
 import { buildImportPlan, suggestMappings, PlanStore } from '../src/studio/planner.js';
 import { ImportCoordinator } from '../src/studio/importer.js';
 import { createStudioApp } from '../src/server.js';
@@ -713,5 +713,50 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
     assert.equal(plan.counts.create, 2);
     assert.deepEqual(plan.rows[0].patchFieldData.authors, ['item_cat_guides']);
     assert.deepEqual(plan.rows[1].patchFieldData.authors, []);
+  });
+
+  it('halts remaining creates immediately when Webflow returns 409 CMS item limit error', async () => {
+    const cms = new SandboxCmsClient();
+    const csv = parseCsv(
+      Buffer.from(
+        'Name,Slug,Summary,Category\n' +
+          'Item 1,item-1,S1,guides\n' +
+          'Item 2,item-2,S2,guides\n' +
+          'Item 3,item-3,S3,guides\n' +
+          'Item 4,item-4,S4,guides\n',
+        'utf8'
+      )
+    );
+    const mapping = { name: 'Name', slug: 'Slug', summary: 'Summary', category: 'Category' };
+    const plan = await buildImportPlan({
+      cmsClient: cms,
+      collectionId: 'col_resources',
+      locale: 'en',
+      parsedCsv: csv,
+      mapping,
+      actor: 'alice'
+    });
+
+    let createCalls = 0;
+    const origCreate = cms.createStagedItem.bind(cms);
+    cms.createStagedItem = async (...args) => {
+      createCalls++;
+      if (createCalls === 2) {
+        throw new WebflowApiError(
+          'Webflow API error (409): {"message":"Conflict: Conflict with server data: You\'ve created all the items in your CMS Database allowed on your current plan. Add CMS Hosting to create more.","code":"conflict"}',
+          409
+        );
+      }
+      return origCreate(...args);
+    };
+
+    const coord = new ImportCoordinator();
+    const job = await coord.executePlan({ plan, cmsClient: cms, actor: 'alice' });
+
+    assert.equal(createCalls, 2);
+    assert.equal(job.limitReached, true);
+    assert.equal(job.summary.created, 1);
+    assert.equal(job.summary.failed, 1);
+    assert.equal(job.summary.skipped, 2);
   });
 });

@@ -6,6 +6,17 @@ import { computeSchemaHash } from './planner.js';
 /**
  * Per-collection + locale serialization lock & durable job ledger.
  */
+function isCmsPlanLimitError(err) {
+  if (!err || err.status !== 409) return false;
+  const msg = String(err.message || '').toLowerCase();
+  return (
+    msg.includes('cms database allowed on your current plan') ||
+    msg.includes('add cms hosting') ||
+    msg.includes('maximum number of items') ||
+    msg.includes('item limit')
+  );
+}
+
 export class ImportCoordinator {
   constructor(options = {}) {
     this.collectionLocks = new Map(); // `${collectionId}:${locale}` -> Promise chain
@@ -193,6 +204,7 @@ export class ImportCoordinator {
         }
 
         let haltedOnAmbiguous = false;
+        let haltedOnPlanLimit = false;
 
         for (const row of plan.rows) {
           const operationId = `op_${crypto.randomBytes(5).toString('hex')}`;
@@ -227,6 +239,21 @@ export class ImportCoordinator {
               outcome: 'skipped',
               itemId: row.targetItemId,
               error: 'Stopped after ambiguous write result on an earlier row. Re-preview before retrying.'
+            });
+            onProgress?.(job);
+            continue;
+          }
+
+          if (haltedOnPlanLimit && row.classification === 'Create') {
+            job.summary.skipped++;
+            job.ledger.push({
+              operationId,
+              rowNumber: row.rowNumber,
+              slug: row.slug,
+              action: 'create',
+              outcome: 'skipped',
+              itemId: row.targetItemId,
+              error: 'Stopped: Webflow CMS item limit reached on your current plan.'
             });
             onProgress?.(job);
             continue;
@@ -292,6 +319,24 @@ export class ImportCoordinator {
               });
             }
           } catch (writeErr) {
+            if (row.classification === 'Create' && isCmsPlanLimitError(writeErr)) {
+              haltedOnPlanLimit = true;
+              job.limitReached = true;
+              job.limitMessage =
+                'Maximum Webflow CMS items limit reached on your current site plan. Add CMS Hosting in Webflow to create more items.';
+              job.summary.failed++;
+              job.ledger.push({
+                operationId,
+                rowNumber: row.rowNumber,
+                slug: row.slug,
+                action: 'create',
+                outcome: 'failed',
+                itemId: row.targetItemId,
+                error: job.limitMessage
+              });
+              onProgress?.(job);
+              continue;
+            }
             // Reconcile uncertain write (timeout / 5xx / network error) by slug & item ID before retrying
             const reconciled = await reconcileUncertainWrite(cmsClient, plan.collectionId, plan.locale, row);
             if (reconciled.status === 'confirmed') {
