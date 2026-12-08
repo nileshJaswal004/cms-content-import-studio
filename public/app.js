@@ -1174,11 +1174,18 @@ function openCreateFieldModal(prefill = null) {
 
   // Populate target collections for Reference/MultiReference
   els.selectFieldRefCollection.innerHTML = '';
-  const cols = (state.collections || []).filter((c) => c.id !== state.collectionId);
-  for (const col of cols.length ? cols : state.collections || []) {
+  const allCols = state.config?.collections || [];
+  const otherCols = allCols.filter((c) => c.id !== state.collectionId);
+  const targetCols = otherCols.length ? otherCols : allCols;
+  const prefillNorm = (prefill?.displayName || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+  for (const col of targetCols) {
     const opt = document.createElement('option');
     opt.value = col.id;
     opt.textContent = col.displayName;
+    const colNorm = (col.displayName || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    if (prefillNorm && (colNorm === prefillNorm || colNorm.includes(prefillNorm) || prefillNorm.includes(colNorm))) {
+      opt.selected = true;
+    }
     els.selectFieldRefCollection.appendChild(opt);
   }
 
