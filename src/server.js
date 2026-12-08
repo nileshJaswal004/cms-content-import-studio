@@ -800,6 +800,14 @@ export function createStudioApp(options = {}) {
   return { server, handleRequest, cmsClient, planStore, coordinator, mode };
 }
 
+let vercelHandler = null;
+export default function handler(req, res) {
+  if (!vercelHandler) {
+    vercelHandler = createStudioApp().handleRequest;
+  }
+  return vercelHandler(req, res);
+}
+
 // Start server if invoked directly
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isMain) {
