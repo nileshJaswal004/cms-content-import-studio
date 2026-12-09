@@ -132,6 +132,15 @@
                 <span class="suggested-fields-title">Suggested fields from unmapped CSV columns</span>
                 <span id="suggested-fields-count" class="muted text-sm"></span>
               </div>
+              <div class="suggested-batch-bar">
+                <label class="checkbox-row">
+                  <input id="chk-select-all-suggested" type="checkbox" />
+                  <span>Select all</span>
+                </label>
+                <button id="btn-batch-create-fields" type="button" class="btn btn-primary btn-sm" disabled>
+                  Create selected (0)
+                </button>
+              </div>
               <div id="suggested-fields-list" class="suggested-fields-list"></div>
             </div>
           </div>
@@ -145,8 +154,13 @@
         </div>
 
         <label class="checkbox-row" style="margin-top: 16px">
+          <input id="chk-auto-slug" type="checkbox" />
+          <span>Auto-generate Slug from Name when Slug column is unmapped or blank</span>
+        </label>
+
+        <label class="checkbox-row" style="margin-top: 8px">
           <input id="chk-ignore-missing-refs" type="checkbox" />
-          <span>Leave missing optional references empty (skip unresolved slugs instead of marking Conflict)</span>
+          <span>Leave missing optional references empty (skip unresolved slugs or names instead of marking Conflict)</span>
         </label>
 
         <div class="action-bar">
@@ -414,6 +428,73 @@
           <button id="btn-submit-create-field" type="submit" class="btn btn-primary" style="width: 100%">
             Create field in Webflow
           </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Column Transform Rules Modal -->
+  <div id="modal-transforms" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-transforms-title">
+      <div class="modal-header">
+        <div>
+          <h2 id="modal-transforms-title" class="section-subtitle">Column transforms</h2>
+          <p id="transforms-field-subtitle" class="muted text-sm"></p>
+        </div>
+        <button id="btn-close-transforms" type="button" class="btn btn-ghost btn-sm" aria-label="Close modal">✕</button>
+      </div>
+
+      <form id="form-transforms">
+        <label class="checkbox-row" style="margin-bottom: 10px">
+          <input id="tf-trim" type="checkbox" />
+          <span>Trim leading &amp; trailing whitespace</span>
+        </label>
+
+        <label id="tf-markdown-row" class="checkbox-row" style="margin-bottom: 12px">
+          <input id="tf-markdown" type="checkbox" />
+          <span>Convert Markdown → RichText HTML (supports code &amp; math)</span>
+        </label>
+
+        <div class="form-group">
+          <label for="tf-case">Text case</label>
+          <select id="tf-case" class="input">
+            <option value="">Keep as-is</option>
+            <option value="lowercase">lowercase</option>
+            <option value="uppercase">UPPERCASE</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="tf-prefix">Add URL / text prefix (only if non-empty)</label>
+          <input id="tf-prefix" type="text" class="input" placeholder="e.g. https://cdn.yoursite.com" />
+        </div>
+
+        <div class="form-group">
+          <label for="tf-suffix">Add suffix (only if non-empty)</label>
+          <input id="tf-suffix" type="text" class="input" placeholder="e.g. ?auto=format" />
+        </div>
+
+        <div class="form-group">
+          <label for="tf-find">Find &amp; Replace</label>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
+            <input id="tf-find" type="text" class="input" placeholder="Find text" />
+            <input id="tf-replace" type="text" class="input" placeholder="Replace with" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="tf-default">Default value if blank</label>
+          <input id="tf-default" type="text" class="input" placeholder="e.g. General" />
+        </div>
+
+        <div class="form-group">
+          <label for="tf-delimiter">Convert custom delimiter to semicolon (;)</label>
+          <input id="tf-delimiter" type="text" class="input" placeholder="e.g. | or /" />
+        </div>
+
+        <div class="action-bar" style="margin-top: 14px; justify-content: space-between">
+          <button id="btn-clear-transforms" type="button" class="btn btn-secondary btn-sm">Clear rules</button>
+          <button type="submit" class="btn btn-primary btn-sm">Apply transforms</button>
         </div>
       </form>
     </div>

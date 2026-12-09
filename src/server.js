@@ -536,6 +536,51 @@ export function createStudioApp(options = {}) {
           return;
         }
 
+        const batchFieldsMatch = pathname.match(/^\/api\/studio\/collections\/([^/]+)\/fields\/batch$/);
+        if (batchFieldsMatch && req.method === 'POST') {
+          const collectionId = decodeURIComponent(batchFieldsMatch[1]);
+          assertAllowedCollection(collectionId, ctx.allowedCols);
+          const body = await readJsonBody(req);
+          const specs = Array.isArray(body.fields) ? body.fields : [];
+          if (specs.length === 0) {
+            sendJson(res, 400, { error: 'Non-empty fields array is required.' });
+            return;
+          }
+
+          const allowedTypes = new Set([
+            'PlainText', 'RichText', 'Image', 'MultiImage', 'VideoLink',
+            'Link', 'Email', 'Phone', 'Number', 'DateTime', 'Switch', 'Color'
+          ]);
+          const created = [];
+          const failed = [];
+          for (const spec of specs) {
+            const displayName = String(spec?.displayName || '').trim();
+            const type = String(spec?.type || 'PlainText').trim();
+            if (!displayName || !allowedTypes.has(type)) {
+              failed.push({
+                displayName: displayName || '(blank)',
+                type,
+                error: !displayName ? 'Missing displayName.' : `Type "${type}" requires individual configuration.`
+              });
+              continue;
+            }
+            try {
+              const f = await ctx.cmsClient.createCollectionField(collectionId, {
+                displayName,
+                type,
+                isRequired: Boolean(spec?.isRequired),
+                helpText: spec?.helpText ? String(spec.helpText).trim() : undefined
+              });
+              created.push({ field: f, csvCol: spec?.csvCol || displayName });
+            } catch (err) {
+              failed.push({ displayName, type, error: err.message });
+            }
+          }
+          const schema = await ctx.cmsClient.getCollectionSchema(collectionId);
+          sendJson(res, 200, { created, failed, schema });
+          return;
+        }
+
         const exportMatch = pathname.match(/^\/api\/studio\/collections\/([^/]+)\/export$/);
         if (exportMatch && req.method === 'GET') {
           const collectionId = decodeURIComponent(exportMatch[1]);
@@ -629,7 +674,9 @@ export function createStudioApp(options = {}) {
             parsedCsv,
             mapping: body.mapping || {},
             actor,
-            ignoreMissingOptionalRefs: Boolean(body.ignoreMissingOptionalRefs)
+            ignoreMissingOptionalRefs: Boolean(body.ignoreMissingOptionalRefs),
+            autoGenerateSlug: Boolean(body.autoGenerateSlug),
+            transforms: body.transforms || {}
           });
           planStore.save(plan);
 
@@ -672,6 +719,8 @@ export function createStudioApp(options = {}) {
             mapping: body.mapping || {},
             actor,
             ignoreMissingOptionalRefs: Boolean(body.ignoreMissingOptionalRefs),
+            autoGenerateSlug: Boolean(body.autoGenerateSlug),
+            transforms: body.transforms || {},
             externalDuplicateSlugs: body.duplicateSlugs || null
           });
 

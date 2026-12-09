@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { applyColumnTransforms, slugify } from './transforms.js';
 
 export const DEFAULT_PLAN_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -32,15 +33,19 @@ export function suggestMappings(headers, schemaFields) {
   return mapping;
 }
 
-export function validateMapping(mapping, schemaFields, headers) {
+export function validateMapping(mapping, schemaFields, headers, options = {}) {
   const errors = [];
   const headerSet = new Set(headers);
   const usedSources = new Map();
+  const autoGenerateSlug = Boolean(options.autoGenerateSlug);
 
   for (const field of schemaFields) {
     const sourceCol = (mapping[field.slug] || '').trim();
     if (!sourceCol) {
       if (field.isRequired) {
+        if (autoGenerateSlug && field.slug === 'slug' && (mapping.name || '').trim()) {
+          continue;
+        }
         errors.push(`Required CMS field "${field.displayName}" (${field.slug}) must be mapped to a CSV column.`);
       }
       continue;
@@ -133,11 +138,13 @@ export async function buildImportPlan({
   mapping,
   actor,
   ignoreMissingOptionalRefs = false,
+  autoGenerateSlug = false,
+  transforms = {},
   externalDuplicateSlugs = null,
   ttlMs = DEFAULT_PLAN_TTL_MS
 }) {
   const schema = await cmsClient.getCollectionSchema(collectionId);
-  const mappingErrors = validateMapping(mapping, schema.fields, parsedCsv.headers);
+  const mappingErrors = validateMapping(mapping, schema.fields, parsedCsv.headers, { autoGenerateSlug });
   if (mappingErrors.length > 0) {
     const err = new Error(mappingErrors.join(' '));
     err.code = 'INVALID_MAPPING';
@@ -157,21 +164,32 @@ export async function buildImportPlan({
       const refCollectionId = field.validations.collectionId;
       const refLiveItems = await cmsClient.listLiveItems(refCollectionId, locale);
       const bySlug = new Map();
+      const byName = new Map();
       const byId = new Map();
       const ambiguousSlugs = new Set();
+      const ambiguousNames = new Set();
 
       for (const item of refLiveItems) {
         if (item.isArchived) continue;
         byId.set(item.id, item);
         const normSlug = String(item.fieldData?.slug || '').trim().toLowerCase();
-        if (!normSlug) continue;
-        if (bySlug.has(normSlug)) {
-          ambiguousSlugs.add(normSlug);
-        } else {
-          bySlug.set(normSlug, item);
+        if (normSlug) {
+          if (bySlug.has(normSlug)) {
+            ambiguousSlugs.add(normSlug);
+          } else {
+            bySlug.set(normSlug, item);
+          }
+        }
+        const normName = String(item.fieldData?.name || '').trim().toLowerCase();
+        if (normName) {
+          if (byName.has(normName)) {
+            ambiguousNames.add(normName);
+          } else {
+            byName.set(normName, item);
+          }
         }
       }
-      referenceIndexes.set(field.slug, { refCollectionId, bySlug, byId, ambiguousSlugs });
+      referenceIndexes.set(field.slug, { refCollectionId, bySlug, byName, byId, ambiguousSlugs, ambiguousNames });
     }
   }
 
@@ -201,11 +219,17 @@ export async function buildImportPlan({
     }
   }
 
-  // First pass: normalize input slugs & detect duplicates in CSV
+  // First pass: normalize input slugs (or auto-generate from Name) & detect duplicates in CSV
   const slugCounts = new Map();
   const normalizedRows = parsedCsv.rows.map((row) => {
-    const rawSlug = mapping.slug ? row.values[mapping.slug] ?? '' : '';
-    const normSlug = String(rawSlug).trim().toLowerCase();
+    const rawSlugVal = mapping.slug ? row.values[mapping.slug] ?? '' : '';
+    const transformedSlug = applyColumnTransforms(rawSlugVal, transforms.slug);
+    let normSlug = String(transformedSlug).trim().toLowerCase();
+    if (!normSlug && autoGenerateSlug && mapping.name) {
+      const rawNameVal = row.values[mapping.name] ?? '';
+      const transformedName = applyColumnTransforms(rawNameVal, transforms.name);
+      normSlug = slugify(transformedName);
+    }
     if (normSlug) {
       slugCounts.set(normSlug, (slugCounts.get(normSlug) || 0) + 1);
     }
@@ -254,12 +278,13 @@ export async function buildImportPlan({
       const sourceCol = mapping[field.slug];
       if (!sourceCol) continue; // unmapped field
 
-      const rawVal = entry.raw[sourceCol] ?? '';
+      const rawCell = entry.raw[sourceCol] ?? '';
+      const rawVal = applyColumnTransforms(rawCell, transforms[field.slug]);
       const trimmedVal = String(rawVal).trim();
 
       if (field.type === 'Reference') {
-        const refSlug = trimmedVal.toLowerCase();
-        if (!refSlug) {
+        const refKey = trimmedVal.toLowerCase();
+        if (!refKey) {
           if (field.isRequired) {
             issues.push(`Required reference field "${field.displayName}" is blank.`);
           }
@@ -270,27 +295,30 @@ export async function buildImportPlan({
           issues.push(`Reference index unavailable for "${field.displayName}".`);
           continue;
         }
-        if (refIdx.ambiguousSlugs.has(refSlug)) {
-          issues.push(`Reference "${refSlug}" in "${field.displayName}" is ambiguous (multiple live items share this slug).`);
+        const slugMatched = refIdx.bySlug.get(refKey);
+        const nameMatched = !slugMatched ? refIdx.byName.get(refKey) : null;
+        if (refIdx.ambiguousSlugs.has(refKey) || (!slugMatched && refIdx.ambiguousNames.has(refKey))) {
+          issues.push(`Reference "${refKey}" in "${field.displayName}" is ambiguous (multiple live items share this slug or name).`);
           continue;
         }
-        const refItem = refIdx.bySlug.get(refSlug);
+        const refItem = slugMatched || nameMatched;
         if (!refItem) {
           if (ignoreMissingOptionalRefs && !field.isRequired) {
             displayValues[field.slug] = '';
             continue;
           }
-          issues.push(`Referenced ${field.displayName} "${refSlug}" was not found in published non-archived items.`);
+          issues.push(`Referenced ${field.displayName} "${refKey}" was not found in published non-archived items.`);
           continue;
         }
+        const resolvedSlug = String(refItem.fieldData?.slug || refKey).trim().toLowerCase();
         resolvedFieldData[field.slug] = refItem.id;
-        const refName = refItem.fieldData?.name || refSlug;
-        const formatted = `${refName} (${refSlug})`;
+        const refName = refItem.fieldData?.name || resolvedSlug;
+        const formatted = `${refName} (${resolvedSlug})`;
         displayValues[field.slug] = formatted;
         if (field.slug === 'category') {
-          categoryDisplay = { id: refItem.id, name: refName, slug: refSlug, label: formatted };
+          categoryDisplay = { id: refItem.id, name: refName, slug: resolvedSlug, label: formatted };
         }
-        expectedRefSnapshots[refSlug] = refItem.id;
+        expectedRefSnapshots[resolvedSlug] = refItem.id;
       } else if (field.type === 'MultiReference') {
         if (!trimmedVal) {
           if (field.isRequired) {
@@ -305,7 +333,7 @@ export async function buildImportPlan({
           issues.push(`Reference index unavailable for "${field.displayName}".`);
           continue;
         }
-        const rawSlugs = Array.from(
+        const rawTokens = Array.from(
           new Set(
             trimmedVal
               .split(/[,;]/)
@@ -315,19 +343,22 @@ export async function buildImportPlan({
         );
         const resolvedIds = [];
         const labels = [];
-        for (const rSlug of rawSlugs) {
-          if (refIdx.ambiguousSlugs.has(rSlug)) {
-            issues.push(`Reference "${rSlug}" in "${field.displayName}" is ambiguous.`);
+        for (const token of rawTokens) {
+          const slugMatched = refIdx.bySlug.get(token);
+          const nameMatched = !slugMatched ? refIdx.byName.get(token) : null;
+          if (refIdx.ambiguousSlugs.has(token) || (!slugMatched && refIdx.ambiguousNames.has(token))) {
+            issues.push(`Reference "${token}" in "${field.displayName}" is ambiguous.`);
           } else {
-            const refItem = refIdx.bySlug.get(rSlug);
+            const refItem = slugMatched || nameMatched;
             if (!refItem) {
               if (!ignoreMissingOptionalRefs || field.isRequired) {
-                issues.push(`Referenced ${field.displayName} "${rSlug}" was not found in published non-archived items.`);
+                issues.push(`Referenced ${field.displayName} "${token}" was not found in published non-archived items.`);
               }
-            } else {
+            } else if (!resolvedIds.includes(refItem.id)) {
+              const resolvedSlug = String(refItem.fieldData?.slug || token).trim().toLowerCase();
               resolvedIds.push(refItem.id);
-              labels.push(`${refItem.fieldData?.name || rSlug} (${rSlug})`);
-              expectedRefSnapshots[rSlug] = refItem.id;
+              labels.push(`${refItem.fieldData?.name || resolvedSlug} (${resolvedSlug})`);
+              expectedRefSnapshots[resolvedSlug] = refItem.id;
             }
           }
         }

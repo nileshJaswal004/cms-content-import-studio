@@ -483,15 +483,46 @@ body {
   max-height: 280px;
   overflow-y: auto;
 }
+.suggested-batch-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
 .suggested-field-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   gap: 8px;
   align-items: center;
   padding: 8px 10px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 6px;
+}
+.mapping-col-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
+}
+.mapping-col-controls select { width: 100%; }
+.btn-transform {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+.btn-transform.active {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: rgba(20, 110, 245, 0.08);
+  font-weight: 600;
 }
 .suggested-field-name {
   font-size: 13px;

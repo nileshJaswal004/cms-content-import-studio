@@ -14,6 +14,7 @@ const state = {
   sampleRows: [],
   schema: null,
   mapping: {},
+  transforms: {},
   plan: null,
   filter: 'All',
   searchQuery: '',
@@ -130,7 +131,25 @@ const els = {
   suggestedFieldsWrap: document.getElementById('suggested-fields-wrap'),
   suggestedFieldsCount: document.getElementById('suggested-fields-count'),
   suggestedFieldsList: document.getElementById('suggested-fields-list'),
-  chkIgnoreMissingRefs: document.getElementById('chk-ignore-missing-refs')
+  chkSelectAllSuggested: document.getElementById('chk-select-all-suggested'),
+  btnBatchCreateFields: document.getElementById('btn-batch-create-fields'),
+  chkAutoSlug: document.getElementById('chk-auto-slug'),
+  chkIgnoreMissingRefs: document.getElementById('chk-ignore-missing-refs'),
+  modalTransforms: document.getElementById('modal-transforms'),
+  btnCloseTransforms: document.getElementById('btn-close-transforms'),
+  formTransforms: document.getElementById('form-transforms'),
+  transformsFieldSubtitle: document.getElementById('transforms-field-subtitle'),
+  tfTrim: document.getElementById('tf-trim'),
+  tfMarkdownRow: document.getElementById('tf-markdown-row'),
+  tfMarkdown: document.getElementById('tf-markdown'),
+  tfCase: document.getElementById('tf-case'),
+  tfPrefix: document.getElementById('tf-prefix'),
+  tfSuffix: document.getElementById('tf-suffix'),
+  tfFind: document.getElementById('tf-find'),
+  tfReplace: document.getElementById('tf-replace'),
+  tfDefault: document.getElementById('tf-default'),
+  tfDelimiter: document.getElementById('tf-delimiter'),
+  btnClearTransforms: document.getElementById('btn-clear-transforms')
 };
 
 function announce(msg) {
@@ -409,8 +428,20 @@ function renderMappingStep(totalRows = state.totalRows || 0) {
       }
     });
 
+    const colWrap = document.createElement('div');
+    colWrap.className = 'mapping-col-controls';
+    colWrap.appendChild(select);
+
+    const rules = state.transforms[field.slug] || [];
+    const tfBtn = document.createElement('button');
+    tfBtn.type = 'button';
+    tfBtn.className = `btn-transform${rules.length > 0 ? ' active' : ''}`;
+    tfBtn.textContent = rules.length > 0 ? `Transforms (${rules.length})` : '+ Transform';
+    tfBtn.addEventListener('click', () => openTransformsModal(field));
+    colWrap.appendChild(tfBtn);
+
     row.appendChild(labelDiv);
-    row.appendChild(select);
+    row.appendChild(colWrap);
     els.mappingRows.appendChild(row);
   }
 
@@ -440,6 +471,7 @@ function validateMappingClient() {
     if (col) colCounts.set(col, (colCounts.get(col) || 0) + 1);
   }
 
+  const autoSlug = Boolean(els.chkAutoSlug?.checked && (state.mapping.name || '').trim());
   let hasDuplicate = false;
   let missingRequired = [];
   const selects = els.mappingRows.querySelectorAll('select');
@@ -447,7 +479,7 @@ function validateMappingClient() {
     const sel = selects[idx];
     const col = (state.mapping[f.slug] || '').trim();
     const isDup = col && (colCounts.get(col) || 0) > 1;
-    const isMissing = f.isRequired && !col;
+    const isMissing = f.isRequired && !col && !(autoSlug && f.slug === 'slug');
     if (isDup) hasDuplicate = true;
     if (isMissing) missingRequired.push(f.displayName);
     if (sel) sel.classList.toggle('input-invalid', isDup || isMissing);
@@ -506,13 +538,22 @@ async function generatePreview() {
   saveMapping(state.config?.siteId, state.collectionId, state.mapping);
 
   try {
+    const autoGenerateSlug = Boolean(els.chkAutoSlug?.checked);
+    const ignoreMissingOptionalRefs = Boolean(els.chkIgnoreMissingRefs?.checked);
     const slugCol = state.mapping?.slug || '';
+    const nameCol = state.mapping?.name || '';
     const slugCounts = {};
-    if (slugCol) {
-      for (const r of state.parsedRows || []) {
-        const s = String(r.values?.[slugCol] ?? '').trim().toLowerCase();
-        if (s) slugCounts[s] = (slugCounts[s] || 0) + 1;
+    for (const r of state.parsedRows || []) {
+      let s = slugCol ? String(r.values?.[slugCol] ?? '').trim().toLowerCase() : '';
+      if (!s && autoGenerateSlug && nameCol) {
+        s = String(r.values?.[nameCol] ?? '')
+          .normalize('NFKD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '');
       }
+      if (s) slugCounts[s] = (slugCounts[s] || 0) + 1;
     }
     const duplicateSlugs = {};
     for (const [s, c] of Object.entries(slugCounts)) {
@@ -524,7 +565,6 @@ async function generatePreview() {
     const counts = { create: 0, update: 0, unchanged: 0, conflict: 0, total: 0 };
     let schemaHash = null;
     let collectionName = '';
-    const ignoreMissingOptionalRefs = Boolean(els.chkIgnoreMissingRefs?.checked);
 
     for (let i = 0; i < chunks.length; i++) {
       if (chunks.length > 1) {
@@ -539,6 +579,8 @@ async function generatePreview() {
           rows: chunks[i],
           mapping: state.mapping,
           ignoreMissingOptionalRefs,
+          autoGenerateSlug,
+          transforms: state.transforms || {},
           duplicateSlugs
         })
       });
@@ -1136,6 +1178,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!els.modalConnect.hidden) closeConnectModal();
     if (!els.modalCreateField.hidden) closeCreateFieldModal();
+    if (els.modalTransforms && !els.modalTransforms.hidden) closeTransformsModal();
     if (els.accountMenu.open) els.accountMenu.open = false;
     if (els.connectMenu.open) els.connectMenu.open = false;
   }
@@ -1505,10 +1548,24 @@ function renderSuggestedFields() {
   els.suggestedFieldsWrap.hidden = false;
   els.suggestedFieldsCount.textContent = `${unmapped.length} unmapped`;
   els.suggestedFieldsList.innerHTML = '';
+  if (els.chkSelectAllSuggested) els.chkSelectAllSuggested.checked = false;
+
+  const updateBatchBtn = () => {
+    if (!els.btnBatchCreateFields) return;
+    const checked = els.suggestedFieldsList.querySelectorAll('.suggested-chk:checked').length;
+    els.btnBatchCreateFields.disabled = checked === 0;
+    els.btnBatchCreateFields.textContent = `Create selected (${checked})`;
+  };
 
   for (const col of unmapped) {
     const row = document.createElement('div');
     row.className = 'suggested-field-row';
+    row.dataset.col = col;
+
+    const chk = document.createElement('input');
+    chk.type = 'checkbox';
+    chk.className = 'suggested-chk';
+    chk.setAttribute('aria-label', `Select ${col} for batch creation`);
 
     const nameEl = document.createElement('span');
     nameEl.className = 'suggested-field-name';
@@ -1526,6 +1583,15 @@ function renderSuggestedFields() {
       if (val === inferred) opt.selected = true;
       typeSel.appendChild(opt);
     }
+
+    const syncChkAvailability = () => {
+      const needsModal = ['Option', 'Reference', 'MultiReference'].includes(typeSel.value);
+      chk.disabled = needsModal;
+      if (needsModal) chk.checked = false;
+      updateBatchBtn();
+    };
+    typeSel.addEventListener('change', syncChkAvailability);
+    chk.addEventListener('change', updateBatchBtn);
 
     const createBtn = document.createElement('button');
     createBtn.type = 'button';
@@ -1560,12 +1626,122 @@ function renderSuggestedFields() {
       }
     });
 
+    row.appendChild(chk);
     row.appendChild(nameEl);
     row.appendChild(typeSel);
     row.appendChild(createBtn);
     els.suggestedFieldsList.appendChild(row);
+    syncChkAvailability();
   }
+  updateBatchBtn();
 }
+
+els.chkAutoSlug?.addEventListener('change', () => validateMappingClient());
+
+els.chkSelectAllSuggested?.addEventListener('change', () => {
+  const checked = els.chkSelectAllSuggested.checked;
+  els.suggestedFieldsList.querySelectorAll('.suggested-chk:not(:disabled)').forEach((c) => {
+    c.checked = checked;
+  });
+  const count = els.suggestedFieldsList.querySelectorAll('.suggested-chk:checked').length;
+  if (els.btnBatchCreateFields) {
+    els.btnBatchCreateFields.disabled = count === 0;
+    els.btnBatchCreateFields.textContent = `Create selected (${count})`;
+  }
+});
+
+els.btnBatchCreateFields?.addEventListener('click', async () => {
+  const rows = Array.from(els.suggestedFieldsList.querySelectorAll('.suggested-field-row'));
+  const fields = [];
+  for (const r of rows) {
+    const chk = r.querySelector('.suggested-chk');
+    const sel = r.querySelector('.suggested-type-select');
+    if (chk?.checked && !chk.disabled) {
+      fields.push({ displayName: r.dataset.col, csvCol: r.dataset.col, type: sel.value, isRequired: false });
+    }
+  }
+  if (fields.length === 0) return;
+
+  els.btnBatchCreateFields.disabled = true;
+  els.btnBatchCreateFields.textContent = `Creating ${fields.length}…`;
+  try {
+    const data = await api(`/api/studio/collections/${encodeURIComponent(state.collectionId)}/fields/batch`, {
+      method: 'POST',
+      body: JSON.stringify({ fields })
+    });
+    state.schema = data.schema;
+    for (const item of data.created || []) {
+      state.mapping[item.field.slug] = item.csvCol;
+    }
+    saveMapping(state.config?.siteId, state.collectionId, state.mapping);
+    renderMappingStep();
+    if (data.failed?.length) {
+      showAlert('Some fields could not be created', data.failed.map((f) => `${f.displayName}: ${f.error}`).join(' '), 'warn');
+    } else {
+      announce(`Created ${data.created.length} CMS fields and mapped them.`);
+    }
+  } catch (err) {
+    showAlert('Batch field creation failed', err.message);
+  }
+});
+
+let activeTransformFieldSlug = null;
+
+function openTransformsModal(field) {
+  activeTransformFieldSlug = field.slug;
+  els.transformsFieldSubtitle.textContent = `${field.displayName} (${field.type})`;
+  els.tfMarkdownRow.hidden = field.type !== 'RichText';
+
+  const rules = state.transforms[field.slug] || [];
+  els.tfTrim.checked = rules.some((r) => r.type === 'trim');
+  els.tfMarkdown.checked = rules.some((r) => r.type === 'markdownToHtml');
+  const caseRule = rules.find((r) => r.type === 'lowercase' || r.type === 'uppercase');
+  els.tfCase.value = caseRule ? caseRule.type : '';
+  els.tfPrefix.value = rules.find((r) => r.type === 'prefix')?.value || '';
+  els.tfSuffix.value = rules.find((r) => r.type === 'suffix')?.value || '';
+  const fr = rules.find((r) => r.type === 'findReplace');
+  els.tfFind.value = fr?.find || '';
+  els.tfReplace.value = fr?.replace || '';
+  els.tfDefault.value = rules.find((r) => r.type === 'defaultFallback')?.value || '';
+  els.tfDelimiter.value = rules.find((r) => r.type === 'splitDelimiter')?.delimiter || '';
+
+  els.modalTransforms.hidden = false;
+}
+
+function closeTransformsModal() {
+  els.modalTransforms.hidden = true;
+  activeTransformFieldSlug = null;
+}
+
+els.btnCloseTransforms?.addEventListener('click', closeTransformsModal);
+els.modalTransforms?.addEventListener('click', (e) => {
+  if (e.target === els.modalTransforms) closeTransformsModal();
+});
+els.btnClearTransforms?.addEventListener('click', () => {
+  if (!activeTransformFieldSlug) return;
+  delete state.transforms[activeTransformFieldSlug];
+  closeTransformsModal();
+  renderMappingStep();
+});
+els.formTransforms?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!activeTransformFieldSlug) return;
+  const rules = [];
+  if (els.tfTrim.checked) rules.push({ type: 'trim' });
+  if (els.tfDefault.value !== '') rules.push({ type: 'defaultFallback', value: els.tfDefault.value });
+  if (els.tfFind.value !== '') rules.push({ type: 'findReplace', find: els.tfFind.value, replace: els.tfReplace.value });
+  if (els.tfCase.value) rules.push({ type: els.tfCase.value });
+  if (els.tfPrefix.value !== '') rules.push({ type: 'prefix', value: els.tfPrefix.value });
+  if (els.tfSuffix.value !== '') rules.push({ type: 'suffix', value: els.tfSuffix.value });
+  if (els.tfDelimiter.value !== '') rules.push({ type: 'splitDelimiter', delimiter: els.tfDelimiter.value });
+  if (els.tfMarkdown.checked) rules.push({ type: 'markdownToHtml' });
+
+  if (rules.length > 0) state.transforms[activeTransformFieldSlug] = rules;
+  else delete state.transforms[activeTransformFieldSlug];
+
+  closeTransformsModal();
+  renderMappingStep();
+});
 
 function closeCreateFieldModal() {
   els.modalCreateField.hidden = true;

@@ -836,4 +836,76 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
       server.close();
     }
   });
+
+  it('supports Batch Field Creation, Name/Slug Refs, Auto-Slugify, Column Transforms, and Markdown to RichText', async () => {
+    const cms = new SandboxCmsClient();
+    const { server } = createStudioApp({ cmsClient: cms, requireConnect: false });
+    await new Promise((r) => server.listen(0, r));
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    try {
+      // 1. Batch create multiple CMS fields (RichText Body + PlainText Image)
+      const batchRes = await fetch(`${base}/api/studio/collections/col_resources/fields/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fields: [
+            { displayName: 'Body', type: 'RichText', csvCol: 'Body' },
+            { displayName: 'Hero Image', type: 'Image', csvCol: 'Hero Image' },
+            { displayName: 'Bad Ref', type: 'Reference', csvCol: 'Bad Ref' }
+          ]
+        })
+      });
+      assert.equal(batchRes.status, 200);
+      const batchData = await batchRes.json();
+      assert.equal(batchData.created.length, 2);
+      assert.equal(batchData.failed.length, 1);
+
+      // 2. Preview with autoGenerateSlug, Name-based Reference matching, transforms & Markdown->RichText
+      const csv = parseCsv(
+        Buffer.from(
+          'Name,Category,Hero Image,Summary,Body\n' +
+            '"Hello World Post!","Guides","/img/hero.png","","' +
+            '# Heading\n\nSome **bold** text.\n\n```js\nconst x = 1;\n```\n\n$$E = mc^2$$' +
+            '"\n',
+          'utf8'
+        )
+      );
+
+      const plan = await buildImportPlan({
+        cmsClient: cms,
+        collectionId: 'col_resources',
+        locale: 'en',
+        parsedCsv: csv,
+        mapping: {
+          name: 'Name',
+          category: 'Category',
+          'hero-image': 'Hero Image',
+          summary: 'Summary',
+          body: 'Body'
+        },
+        actor: 'alice',
+        autoGenerateSlug: true,
+        transforms: {
+          'hero-image': [{ type: 'prefix', value: 'https://cdn.example.com' }],
+          summary: [{ type: 'defaultFallback', value: 'Default summary' }],
+          body: [{ type: 'markdownToHtml' }]
+        }
+      });
+
+      assert.equal(plan.counts.conflict, 0);
+      assert.equal(plan.counts.create, 1);
+      const row = plan.rows[0];
+      assert.equal(row.slug, 'hello-world-post');
+      assert.equal(row.patchFieldData.category, 'item_cat_guides'); // Matched by Display Name "Guides"
+      assert.equal(row.patchFieldData['hero-image'], 'https://cdn.example.com/img/hero.png');
+      assert.equal(row.patchFieldData.summary, 'Default summary');
+      assert.match(row.patchFieldData.body, /<h1>Heading<\/h1>/);
+      assert.match(row.patchFieldData.body, /<strong>bold<\/strong>/);
+      assert.match(row.patchFieldData.body, /<pre><code class="language-js">const x = 1;<\/code><\/pre>/);
+      assert.match(row.patchFieldData.body, /<div class="math-block">\$\$E = mc\^2\$\$<\/div>/);
+    } finally {
+      server.close();
+    }
+  });
 });
