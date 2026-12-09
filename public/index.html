@@ -445,33 +445,24 @@
       </div>
 
       <form id="form-transforms">
-        <label class="checkbox-row" style="margin-bottom: 10px">
-          <input id="tf-trim" type="checkbox" />
-          <span>Trim leading &amp; trailing whitespace</span>
-        </label>
-
         <label id="tf-markdown-row" class="checkbox-row" style="margin-bottom: 12px">
           <input id="tf-markdown" type="checkbox" />
-          <span>Convert Markdown → RichText HTML (supports code &amp; math)</span>
+          <span>Convert Markdown to formatted Rich Text (supports code &amp; math)</span>
         </label>
 
         <div class="form-group">
-          <label for="tf-case">Text case</label>
-          <select id="tf-case" class="input">
-            <option value="">Keep as-is</option>
-            <option value="lowercase">lowercase</option>
-            <option value="uppercase">UPPERCASE</option>
-          </select>
+          <label for="tf-default">If blank, use default value</label>
+          <input id="tf-default" type="text" class="input" placeholder="e.g. General" />
         </div>
 
-        <div class="form-group">
-          <label for="tf-prefix">Add URL / text prefix (only if non-empty)</label>
+        <div id="tf-prefix-group" class="form-group">
+          <label for="tf-prefix">Add website / CDN URL prefix</label>
           <input id="tf-prefix" type="text" class="input" placeholder="e.g. https://cdn.yoursite.com" />
         </div>
 
-        <div class="form-group">
-          <label for="tf-suffix">Add suffix (only if non-empty)</label>
-          <input id="tf-suffix" type="text" class="input" placeholder="e.g. ?auto=format" />
+        <div id="tf-delimiter-group" class="form-group">
+          <label for="tf-delimiter">Fix list separator (convert to semicolon ;)</label>
+          <input id="tf-delimiter" type="text" class="input" placeholder="e.g. | or /" />
         </div>
 
         <div class="form-group">
@@ -482,19 +473,33 @@
           </div>
         </div>
 
-        <div class="form-group">
-          <label for="tf-default">Default value if blank</label>
-          <input id="tf-default" type="text" class="input" placeholder="e.g. General" />
-        </div>
+        <details id="tf-advanced-details" style="margin-top: 8px; margin-bottom: 8px">
+          <summary class="muted text-sm" style="cursor: pointer; user-select: none">Advanced text options</summary>
+          <div style="padding-top: 10px">
+            <label class="checkbox-row" style="margin-bottom: 10px">
+              <input id="tf-trim" type="checkbox" />
+              <span>Trim leading &amp; trailing spaces</span>
+            </label>
 
-        <div class="form-group">
-          <label for="tf-delimiter">Convert custom delimiter to semicolon (;)</label>
-          <input id="tf-delimiter" type="text" class="input" placeholder="e.g. | or /" />
-        </div>
+            <div class="form-group">
+              <label for="tf-case">Text case</label>
+              <select id="tf-case" class="input">
+                <option value="">Keep as-is</option>
+                <option value="lowercase">lowercase</option>
+                <option value="uppercase">UPPERCASE</option>
+              </select>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 0">
+              <label for="tf-suffix">Add suffix (if non-empty)</label>
+              <input id="tf-suffix" type="text" class="input" placeholder="e.g. ?auto=format" />
+            </div>
+          </div>
+        </details>
 
         <div class="action-bar" style="margin-top: 14px; justify-content: space-between">
-          <button id="btn-clear-transforms" type="button" class="btn btn-secondary btn-sm">Clear rules</button>
-          <button type="submit" class="btn btn-primary btn-sm">Apply transforms</button>
+          <button id="btn-clear-transforms" type="button" class="btn btn-secondary btn-sm">Clear</button>
+          <button type="submit" class="btn btn-primary btn-sm">Apply</button>
         </div>
       </form>
     </div>

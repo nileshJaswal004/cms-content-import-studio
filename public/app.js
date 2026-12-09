@@ -143,12 +143,15 @@ const els = {
   tfMarkdownRow: document.getElementById('tf-markdown-row'),
   tfMarkdown: document.getElementById('tf-markdown'),
   tfCase: document.getElementById('tf-case'),
+  tfPrefixGroup: document.getElementById('tf-prefix-group'),
   tfPrefix: document.getElementById('tf-prefix'),
   tfSuffix: document.getElementById('tf-suffix'),
   tfFind: document.getElementById('tf-find'),
   tfReplace: document.getElementById('tf-replace'),
   tfDefault: document.getElementById('tf-default'),
+  tfDelimiterGroup: document.getElementById('tf-delimiter-group'),
   tfDelimiter: document.getElementById('tf-delimiter'),
+  tfAdvancedDetails: document.getElementById('tf-advanced-details'),
   btnClearTransforms: document.getElementById('btn-clear-transforms')
 };
 
@@ -1691,6 +1694,12 @@ function openTransformsModal(field) {
   activeTransformFieldSlug = field.slug;
   els.transformsFieldSubtitle.textContent = `${field.displayName} (${field.type})`;
   els.tfMarkdownRow.hidden = field.type !== 'RichText';
+  if (els.tfPrefixGroup) {
+    els.tfPrefixGroup.hidden = !['Image', 'MultiImage', 'Link', 'VideoLink'].includes(field.type);
+  }
+  if (els.tfDelimiterGroup) {
+    els.tfDelimiterGroup.hidden = !['MultiReference', 'MultiImage'].includes(field.type);
+  }
 
   const rules = state.transforms[field.slug] || [];
   els.tfTrim.checked = rules.some((r) => r.type === 'trim');
@@ -1704,6 +1713,10 @@ function openTransformsModal(field) {
   els.tfReplace.value = fr?.replace || '';
   els.tfDefault.value = rules.find((r) => r.type === 'defaultFallback')?.value || '';
   els.tfDelimiter.value = rules.find((r) => r.type === 'splitDelimiter')?.delimiter || '';
+
+  if (els.tfAdvancedDetails) {
+    els.tfAdvancedDetails.open = Boolean(els.tfTrim.checked || els.tfCase.value || els.tfSuffix.value);
+  }
 
   els.modalTransforms.hidden = false;
 }
