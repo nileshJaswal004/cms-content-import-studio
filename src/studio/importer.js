@@ -404,6 +404,238 @@ export class ImportCoordinator {
       throw err;
     }
   }
+
+  /**
+   * Stateless batch commit for chunked / serverless execution (up to 100 items per Webflow Bulk API call,
+   * with automatic row-by-row fallback and 409 CMS plan-limit fail-fast halting).
+   */
+  async executeBatchCommit({ cmsClient, collectionId, locale, schemaHash, rows = [], actor }) {
+    return this.withCollectionLock(collectionId, locale, async () => {
+      if (schemaHash) {
+        const currentSchema = await cmsClient.getCollectionSchema(collectionId);
+        if (computeSchemaHash(currentSchema) !== schemaHash) {
+          throw Object.assign(new Error('Collection schema changed since preview. Generate a fresh preview.'), {
+            code: 'SCHEMA_DRIFT',
+            status: 409
+          });
+        }
+      }
+
+      const summary = { total: rows.length, completed: 0, created: 0, updated: 0, skipped: 0, failed: 0, uncertain: 0 };
+      const ledger = [];
+      let limitReached = false;
+      let limitMessage = null;
+
+      const creates = rows.filter((r) => r.classification === 'Create');
+      const updates = rows.filter((r) => r.classification === 'Update');
+      const others = rows.filter((r) => r.classification !== 'Create' && r.classification !== 'Update');
+
+      for (const r of others) {
+        summary.skipped++;
+        ledger.push({
+          operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
+          rowNumber: r.rowNumber,
+          slug: r.slug,
+          action: 'skip',
+          outcome: 'skipped',
+          itemId: r.targetItemId || null,
+          error: r.classification === 'Conflict' ? 'Skipped due to conflict.' : null
+        });
+      }
+
+      // Process Creates in chunks of up to 100 via Webflow Bulk API
+      for (let i = 0; i < creates.length; i += 100) {
+        const chunk = creates.slice(i, i + 100);
+        if (limitReached) {
+          for (const r of chunk) {
+            summary.skipped++;
+            ledger.push({
+              operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
+              rowNumber: r.rowNumber,
+              slug: r.slug,
+              action: 'create',
+              outcome: 'skipped',
+              itemId: null,
+              error: 'Stopped: Webflow CMS item limit reached on your current plan.'
+            });
+          }
+          continue;
+        }
+
+        const canBulk = typeof cmsClient.createStagedItemsBulk === 'function' && chunk.length > 1;
+        if (canBulk) {
+          try {
+            const createdItems = await cmsClient.createStagedItemsBulk(
+              collectionId,
+              locale,
+              chunk.map((r) => r.patchFieldData),
+              { isDraft: true }
+            );
+            for (let j = 0; j < chunk.length; j++) {
+              const r = chunk[j];
+              const created = createdItems[j];
+              summary.completed++;
+              summary.created++;
+              ledger.push({
+                operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
+                rowNumber: r.rowNumber,
+                slug: r.slug,
+                action: 'create',
+                outcome: 'completed',
+                itemId: created?.id || null,
+                error: null
+              });
+            }
+            continue;
+          } catch (bulkErr) {
+            if (isCmsPlanLimitError(bulkErr)) {
+              // Fall through to row-by-row for this chunk so any remaining slots succeed before hitting 409
+            }
+            // Fall back to row-by-row for this chunk on partial/validation error
+          }
+        }
+
+        for (const r of chunk) {
+          const operationId = `op_${crypto.randomBytes(5).toString('hex')}`;
+          if (limitReached) {
+            summary.skipped++;
+            ledger.push({
+              operationId,
+              rowNumber: r.rowNumber,
+              slug: r.slug,
+              action: 'create',
+              outcome: 'skipped',
+              itemId: null,
+              error: 'Stopped: Webflow CMS item limit reached on your current plan.'
+            });
+            continue;
+          }
+          try {
+            const created = await cmsClient.createStagedItem(collectionId, locale, r.patchFieldData, { isDraft: true });
+            summary.completed++;
+            summary.created++;
+            ledger.push({
+              operationId,
+              rowNumber: r.rowNumber,
+              slug: r.slug,
+              action: 'create',
+              outcome: 'completed',
+              itemId: created?.id || null,
+              error: null
+            });
+          } catch (writeErr) {
+            if (isCmsPlanLimitError(writeErr)) {
+              limitReached = true;
+              limitMessage =
+                'Maximum Webflow CMS items limit reached on your current site plan. Add CMS Hosting in Webflow to create more items.';
+              summary.failed++;
+              ledger.push({
+                operationId,
+                rowNumber: r.rowNumber,
+                slug: r.slug,
+                action: 'create',
+                outcome: 'failed',
+                itemId: null,
+                error: limitMessage
+              });
+            } else {
+              summary.failed++;
+              ledger.push({
+                operationId,
+                rowNumber: r.rowNumber,
+                slug: r.slug,
+                action: 'create',
+                outcome: 'failed',
+                itemId: null,
+                error: writeErr.message
+              });
+            }
+          }
+        }
+      }
+
+      // Process Updates in chunks of up to 100 via Webflow Bulk API
+      for (let i = 0; i < updates.length; i += 100) {
+        const chunk = updates.slice(i, i + 100);
+        const canBulk = typeof cmsClient.updateStagedItemsBulk === 'function' && chunk.length > 1;
+        if (canBulk) {
+          try {
+            const updatedItems = await cmsClient.updateStagedItemsBulk(
+              collectionId,
+              locale,
+              chunk.map((r) => ({ itemId: r.targetItemId, fieldData: r.patchFieldData })),
+              { isDraft: true }
+            );
+            for (let j = 0; j < chunk.length; j++) {
+              const r = chunk[j];
+              const updated = updatedItems[j];
+              summary.completed++;
+              summary.updated++;
+              ledger.push({
+                operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
+                rowNumber: r.rowNumber,
+                slug: r.slug,
+                action: 'update',
+                outcome: 'completed',
+                itemId: updated?.id || r.targetItemId,
+                error: null
+              });
+            }
+            continue;
+          } catch {
+            // Fall back to row-by-row for this chunk
+          }
+        }
+
+        for (const r of chunk) {
+          const operationId = `op_${crypto.randomBytes(5).toString('hex')}`;
+          try {
+            const updated = await cmsClient.updateStagedItem(
+              collectionId,
+              r.targetItemId,
+              locale,
+              r.patchFieldData,
+              { isDraft: true }
+            );
+            summary.completed++;
+            summary.updated++;
+            ledger.push({
+              operationId,
+              rowNumber: r.rowNumber,
+              slug: r.slug,
+              action: 'update',
+              outcome: 'completed',
+              itemId: updated?.id || r.targetItemId,
+              error: null
+            });
+          } catch (writeErr) {
+            summary.failed++;
+            ledger.push({
+              operationId,
+              rowNumber: r.rowNumber,
+              slug: r.slug,
+              action: 'update',
+              outcome: 'failed',
+              itemId: r.targetItemId,
+              error: writeErr.message
+            });
+          }
+        }
+      }
+
+      ledger.sort((a, b) => a.rowNumber - b.rowNumber);
+      return {
+        actor,
+        collectionId,
+        locale,
+        cmsDashboardUrl: cmsClient.getCmsDashboardUrl(collectionId),
+        limitReached,
+        limitMessage,
+        summary,
+        ledger
+      };
+    });
+  }
 }
 
 async function reconcileUncertainWrite(cmsClient, collectionId, locale, row) {

@@ -220,6 +220,14 @@ export function createStudioApp(options = {}) {
         return;
       }
 
+      // Serve isomorphic CSV parser module for browser-side 10,000-row parsing
+      if (req.method === 'GET' && (pathname === '/csv-parser.js' || pathname === '/cms-content-import-studio/assets/csv-parser.js')) {
+        const parserCode = await fs.readFile(path.join(ROOT_DIR, 'src', 'csv', 'parser.js'));
+        res.writeHead(200, { 'Content-Type': MIME_TYPES['.js'] });
+        res.end(parserCode);
+        return;
+      }
+
       // Serve static assets under /cms-content-import-studio/assets/* or relative root paths
       const staticFiles = new Set(['/styles.css', '/app.js', '/favicon.png']);
       if (
@@ -640,6 +648,67 @@ export function createStudioApp(options = {}) {
               rows: plan.rows
             }
           });
+          return;
+        }
+
+        if (pathname === '/api/studio/preview-chunk' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const collectionId = body.collectionId || (ctx.allowedCols ? Array.from(ctx.allowedCols)[0] : null);
+          const locale = body.locale || ctx.locale;
+          assertAllowedCollection(collectionId, ctx.allowedCols);
+
+          const headers = Array.isArray(body.headers) ? body.headers : [];
+          const rows = Array.isArray(body.rows) ? body.rows : [];
+          if (headers.length === 0 || rows.length === 0) {
+            sendJson(res, 400, { error: 'headers and non-empty rows array are required.' });
+            return;
+          }
+
+          const plan = await buildImportPlan({
+            cmsClient: ctx.cmsClient,
+            collectionId,
+            locale,
+            parsedCsv: { headers, rows },
+            mapping: body.mapping || {},
+            actor,
+            ignoreMissingOptionalRefs: Boolean(body.ignoreMissingOptionalRefs),
+            externalDuplicateSlugs: body.duplicateSlugs || null
+          });
+
+          sendJson(res, 200, {
+            chunk: {
+              collectionId: plan.collectionId,
+              collectionName: plan.collectionName,
+              locale: plan.locale,
+              schemaHash: plan.schemaHash,
+              counts: plan.counts,
+              rows: plan.rows
+            }
+          });
+          return;
+        }
+
+        if (pathname === '/api/studio/commit-batch' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const collectionId = body.collectionId || (ctx.allowedCols ? Array.from(ctx.allowedCols)[0] : null);
+          const locale = body.locale || ctx.locale;
+          assertAllowedCollection(collectionId, ctx.allowedCols);
+
+          const rows = Array.isArray(body.rows) ? body.rows : [];
+          if (rows.length === 0) {
+            sendJson(res, 400, { error: 'Non-empty rows array is required.' });
+            return;
+          }
+
+          const batch = await coordinator.executeBatchCommit({
+            cmsClient: ctx.cmsClient,
+            collectionId,
+            locale,
+            schemaHash: body.schemaHash || null,
+            rows,
+            actor
+          });
+          sendJson(res, 200, { batch });
           return;
         }
 

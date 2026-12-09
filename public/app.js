@@ -1,3 +1,5 @@
+import { parseCsv } from './csv-parser.js';
+
 const PAGE_SIZE = 25;
 
 const state = {
@@ -7,6 +9,8 @@ const state = {
   filename: null,
   csvText: null,
   headers: [],
+  parsedRows: [],
+  totalRows: 0,
   sampleRows: [],
   schema: null,
   mapping: {},
@@ -288,43 +292,75 @@ async function init() {
   }
 }
 
+function suggestMappingsClient(headers, schemaFields) {
+  const normalizedHeaders = new Map(
+    headers.map((h) => [h.trim().toLowerCase().replace(/[^a-z0-9]+/g, ''), h])
+  );
+  const mapping = {};
+  for (const field of schemaFields || []) {
+    const slugKey = String(field.slug || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const nameKey = String(field.displayName || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const exact = normalizedHeaders.get(slugKey) || normalizedHeaders.get(nameKey);
+    if (exact) mapping[field.slug] = exact;
+  }
+  return mapping;
+}
+
+function chunkRowsBySize(rows, maxItems = 250, maxJsonBytes = 1.5 * 1024 * 1024) {
+  const chunks = [];
+  let current = [];
+  let currentBytes = 0;
+  for (const row of rows) {
+    const rowBytes = JSON.stringify(row).length;
+    if (current.length > 0 && (current.length >= maxItems || currentBytes + rowBytes > maxJsonBytes)) {
+      chunks.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(row);
+    currentBytes += rowBytes;
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+}
+
 async function handleCsvInput(filename, csvText) {
   clearAlert();
   els.btnBrowseFile.disabled = true;
   els.btnBrowseFile.textContent = 'Parsing CSV…';
   try {
     state.collectionId = els.selectCollection.value;
-    const data = await api('/api/studio/parse', {
-      method: 'POST',
-      body: JSON.stringify({
-        collectionId: state.collectionId,
-        filename,
-        csvText
-      })
-    });
+    const maxBytes = state.config?.limits?.maxBytes || 25 * 1024 * 1024;
+    const maxRows = state.config?.limits?.maxRows || 10000;
+    const parsed = parseCsv(csvText, { maxBytes, maxRows });
+    const schemaData = await api(`/api/studio/collections/${encodeURIComponent(state.collectionId)}/schema`);
+    const schema = schemaData.schema;
+    const suggestedMapping = suggestMappingsClient(parsed.headers, schema?.fields);
 
-    if (state.plan) {
+    if (state.plan?.planId) {
       await api(`/api/studio/plans/${encodeURIComponent(state.plan.planId)}/invalidate`, { method: 'POST' }).catch(() => {});
-      state.plan = null;
     }
+    state.plan = null;
 
-    state.filename = data.filename;
+    const parsedTotalRows = parsed.rows.length;
+    state.filename = filename;
     state.csvText = csvText;
-    state.headers = data.headers;
-    state.totalRows = data.totalRows;
-    state.sampleRows = data.sampleRows;
-    state.schema = data.schema;
+    state.headers = parsed.headers;
+    state.parsedRows = parsed.rows;
+    state.totalRows = parsedTotalRows;
+    state.sampleRows = parsed.rows.slice(0, 5);
+    state.schema = schema;
     state.mapping = loadSavedMapping(
       state.config?.siteId,
       state.collectionId,
-      data.headers,
-      data.suggestedMapping,
-      data.schema?.fields
+      parsed.headers,
+      suggestedMapping,
+      schema?.fields
     );
 
-    renderMappingStep(data.totalRows);
+    renderMappingStep(parsedTotalRows);
     setStep('map');
-    announce(`Parsed ${data.filename} with ${data.totalRows} data rows.`);
+    announce(`Parsed ${filename} with ${parsedTotalRows} data rows.`);
   } catch (err) {
     showAlert('CSV could not be read', err.message);
   } finally {
@@ -470,20 +506,64 @@ async function generatePreview() {
   saveMapping(state.config?.siteId, state.collectionId, state.mapping);
 
   try {
-    const previousPlanId = state.plan?.planId || null;
-    const data = await api('/api/studio/preview', {
-      method: 'POST',
-      body: JSON.stringify({
-        collectionId: state.collectionId,
-        locale: state.locale,
-        csvText: state.csvText,
-        mapping: state.mapping,
-        ignoreMissingOptionalRefs: Boolean(els.chkIgnoreMissingRefs?.checked),
-        previousPlanId
-      })
-    });
+    const slugCol = state.mapping?.slug || '';
+    const slugCounts = {};
+    if (slugCol) {
+      for (const r of state.parsedRows || []) {
+        const s = String(r.values?.[slugCol] ?? '').trim().toLowerCase();
+        if (s) slugCounts[s] = (slugCounts[s] || 0) + 1;
+      }
+    }
+    const duplicateSlugs = {};
+    for (const [s, c] of Object.entries(slugCounts)) {
+      if (c > 1) duplicateSlugs[s] = c;
+    }
 
-    state.plan = data.plan;
+    const chunks = chunkRowsBySize(state.parsedRows || [], 250, 1.5 * 1024 * 1024);
+    const allRows = [];
+    const counts = { create: 0, update: 0, unchanged: 0, conflict: 0, total: 0 };
+    let schemaHash = null;
+    let collectionName = '';
+    const ignoreMissingOptionalRefs = Boolean(els.chkIgnoreMissingRefs?.checked);
+
+    for (let i = 0; i < chunks.length; i++) {
+      if (chunks.length > 1) {
+        els.btnGeneratePreview.textContent = `Previewing ${allRows.length}/${state.totalRows}…`;
+      }
+      const res = await api('/api/studio/preview-chunk', {
+        method: 'POST',
+        body: JSON.stringify({
+          collectionId: state.collectionId,
+          locale: state.locale,
+          headers: state.headers,
+          rows: chunks[i],
+          mapping: state.mapping,
+          ignoreMissingOptionalRefs,
+          duplicateSlugs
+        })
+      });
+      const c = res.chunk;
+      schemaHash = c.schemaHash;
+      collectionName = c.collectionName;
+      counts.create += c.counts.create;
+      counts.update += c.counts.update;
+      counts.unchanged += c.counts.unchanged;
+      counts.conflict += c.counts.conflict;
+      counts.total += c.counts.total;
+      allRows.push(...c.rows);
+    }
+
+    state.plan = {
+      planId: `chunked_${Date.now()}`,
+      chunkedMode: true,
+      collectionId: state.collectionId,
+      collectionName,
+      locale: state.locale,
+      schemaHash,
+      canImport: counts.conflict === 0 && counts.create + counts.update > 0,
+      counts,
+      rows: allRows
+    };
     state.filter = 'All';
     state.searchQuery = '';
     state.excludedRows = new Set();
@@ -493,7 +573,7 @@ async function generatePreview() {
     renderPreviewStep();
     setStep('preview');
     announce(
-      `Preview ready: ${data.plan.counts.create} creates, ${data.plan.counts.update} updates, ${data.plan.counts.unchanged} unchanged, ${data.plan.counts.conflict} conflicts.`
+      `Preview ready: ${counts.create} creates, ${counts.update} updates, ${counts.unchanged} unchanged, ${counts.conflict} conflicts.`
     );
   } catch (err) {
     showAlert('Preview Error', err.message);
@@ -660,6 +740,122 @@ async function commitImport() {
   announce(`Importing ${totalToProcess} records.`);
 
   try {
+    if (state.plan.chunkedMode) {
+      const skippedLedger = [];
+      const eligible = [];
+      for (const r of state.plan.rows) {
+        const isSkipped =
+          r.classification === 'Unchanged' ||
+          r.classification === 'Conflict' ||
+          state.excludedRows.has(r.rowNumber);
+        if (isSkipped) {
+          skippedLedger.push({
+            operationId: `skip_${r.rowNumber}`,
+            rowNumber: r.rowNumber,
+            slug: r.slug,
+            action: 'skip',
+            outcome: 'skipped',
+            itemId: r.targetItemId || null,
+            error: state.excludedRows.has(r.rowNumber)
+              ? 'Excluded by operator.'
+              : r.classification === 'Conflict'
+              ? 'Skipped due to conflict.'
+              : null
+          });
+        } else {
+          eligible.push(r);
+        }
+      }
+
+      const batches = chunkRowsBySize(eligible, 100, 1.5 * 1024 * 1024);
+      const summary = {
+        total: state.plan.counts.total,
+        completed: 0,
+        created: 0,
+        updated: 0,
+        skipped: skippedLedger.length,
+        failed: 0,
+        uncertain: 0
+      };
+      const allLedger = [...skippedLedger];
+      let limitReached = false;
+      let limitMessage = null;
+      let cmsDashboardUrl = '#';
+      let processedEligible = 0;
+
+      for (let i = 0; i < batches.length; i++) {
+        const batchRows = batches[i];
+        if (limitReached) {
+          const nonCreates = batchRows.filter((r) => r.classification !== 'Create');
+          for (const r of batchRows.filter((r) => r.classification === 'Create')) {
+            summary.skipped++;
+            allLedger.push({
+              operationId: `skip_${r.rowNumber}`,
+              rowNumber: r.rowNumber,
+              slug: r.slug,
+              action: 'create',
+              outcome: 'skipped',
+              itemId: null,
+              error: 'Stopped: Webflow CMS item limit reached on your current plan.'
+            });
+          }
+          if (nonCreates.length === 0) {
+            processedEligible += batchRows.length;
+            continue;
+          }
+        }
+
+        const payloadRows = limitReached
+          ? batchRows.filter((r) => r.classification !== 'Create')
+          : batchRows;
+
+        const res = await api('/api/studio/commit-batch', {
+          method: 'POST',
+          body: JSON.stringify({
+            collectionId: state.plan.collectionId,
+            locale: state.plan.locale,
+            schemaHash: state.plan.schemaHash,
+            rows: payloadRows
+          })
+        });
+        const b = res.batch;
+        cmsDashboardUrl = b.cmsDashboardUrl || cmsDashboardUrl;
+        summary.completed += b.summary.completed;
+        summary.created += b.summary.created;
+        summary.updated += b.summary.updated;
+        summary.skipped += b.summary.skipped;
+        summary.failed += b.summary.failed;
+        summary.uncertain += b.summary.uncertain;
+        allLedger.push(...b.ledger);
+        if (b.limitReached) {
+          limitReached = true;
+          limitMessage = b.limitMessage;
+        }
+        processedEligible += batchRows.length;
+        const pct = Math.max(10, Math.round((processedEligible / Math.max(1, eligible.length)) * 100));
+        els.progressFill.style.width = `${pct}%`;
+        els.progressBar.setAttribute('aria-valuenow', String(pct));
+        els.progressStatusText.textContent = `Processed ${processedEligible} of ${eligible.length} records (${summary.created} created, ${summary.updated} updated, ${summary.failed} failed).`;
+      }
+
+      allLedger.sort((a, b) => a.rowNumber - b.rowNumber);
+      state.job = {
+        jobId: `batch_${Date.now()}`,
+        collectionId: state.plan.collectionId,
+        locale: state.plan.locale,
+        status: summary.failed > 0 ? 'partial' : 'completed',
+        cmsDashboardUrl,
+        limitReached,
+        limitMessage,
+        summary,
+        ledger: allLedger
+      };
+      renderResultsStep();
+      setStep('results');
+      announce(`Import ${state.job.status}: ${summary.completed} drafts written.`);
+      return;
+    }
+
     const { jobId } = await api(`/api/studio/plans/${encodeURIComponent(state.plan.planId)}/commit?async=1`, {
       method: 'POST',
       body: JSON.stringify({

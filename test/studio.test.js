@@ -759,4 +759,81 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
     assert.equal(job.summary.failed, 1);
     assert.equal(job.summary.skipped, 2);
   });
+
+  it('supports 100-item bulk API, chunked preview, and stateless batch commit up to 10,000 rows', async () => {
+    // 1. Verify parser accepts >1,000 rows by default (e.g. 2,500 rows)
+    const lines = ['Name,Slug,Summary,Category'];
+    for (let i = 1; i <= 2500; i++) {
+      lines.push(`Row ${i},row-${i},Summary ${i},guides`);
+    }
+    const bigCsv = parseCsv(Buffer.from(lines.join('\n'), 'utf8'));
+    assert.equal(bigCsv.rows.length, 2500);
+
+    // 2. Verify WebflowCmsClient chunks 150 creates into 2 bulk calls (100 + 50)
+    const bulkRequests = [];
+    const bulkClient = new WebflowCmsClient({
+      token: 'tok_bulk',
+      siteId: 'site_bulk',
+      fetchImpl: async (url, init) => {
+        const body = JSON.parse(init.body);
+        bulkRequests.push({ method: init.method, url, count: body.items.length });
+        return new Response(
+          JSON.stringify({ items: body.items.map((_, idx) => ({ id: `item_${idx}` })) }),
+          { status: 200 }
+        );
+      }
+    });
+    const payload150 = Array.from({ length: 150 }, (_, i) => ({ name: `Item ${i}`, slug: `item-${i}` }));
+    const bulkCreated = await bulkClient.createStagedItemsBulk('col_1', 'primary', payload150);
+    assert.equal(bulkCreated.length, 150);
+    assert.equal(bulkRequests.length, 2);
+    assert.equal(bulkRequests[0].count, 100);
+    assert.equal(bulkRequests[1].count, 50);
+
+    // 3. Verify /api/studio/preview-chunk + /api/studio/commit-batch end-to-end
+    const cms = new SandboxCmsClient();
+    const { server } = createStudioApp({ cmsClient: cms, requireConnect: false });
+    await new Promise((r) => server.listen(0, r));
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    try {
+      const prevRes = await fetch(`${base}/api/studio/preview-chunk`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          collectionId: 'col_resources',
+          locale: 'en',
+          headers: ['Name', 'Slug', 'Summary', 'Category'],
+          rows: [
+            { rowNumber: 1, values: { Name: 'Chunk A', Slug: 'chunk-a', Summary: 'A', Category: 'guides' } },
+            { rowNumber: 2, values: { Name: 'Chunk B', Slug: 'chunk-b', Summary: 'B', Category: 'guides' } },
+            { rowNumber: 3, values: { Name: 'Dup C', Slug: 'dup-across', Summary: 'C', Category: 'guides' } }
+          ],
+          mapping: { name: 'Name', slug: 'Slug', summary: 'Summary', category: 'Category' },
+          duplicateSlugs: { 'dup-across': 2 }
+        })
+      });
+      assert.equal(prevRes.status, 200);
+      const { chunk } = await prevRes.json();
+      assert.equal(chunk.counts.create, 2);
+      assert.equal(chunk.counts.conflict, 1);
+
+      const commitRes = await fetch(`${base}/api/studio/commit-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          collectionId: 'col_resources',
+          locale: 'en',
+          schemaHash: chunk.schemaHash,
+          rows: chunk.rows.filter((r) => r.classification === 'Create')
+        })
+      });
+      assert.equal(commitRes.status, 200);
+      const { batch } = await commitRes.json();
+      assert.equal(batch.summary.created, 2);
+      assert.equal(batch.summary.failed, 0);
+    } finally {
+      server.close();
+    }
+  });
 });

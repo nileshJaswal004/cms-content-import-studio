@@ -192,6 +192,22 @@ export class SandboxCmsClient {
     return structuredClone(updated);
   }
 
+  async createStagedItemsBulk(collectionId, locale = this.defaultLocale, fieldDataList = [], options = { isDraft: true }) {
+    const results = [];
+    for (const fd of fieldDataList) {
+      results.push(await this.createStagedItem(collectionId, locale, fd, options));
+    }
+    return results;
+  }
+
+  async updateStagedItemsBulk(collectionId, locale = this.defaultLocale, updatesList = [], options = { isDraft: true }) {
+    const results = [];
+    for (const { itemId, fieldData } of updatesList) {
+      results.push(await this.updateStagedItem(collectionId, itemId, locale, fieldData, options));
+    }
+    return results;
+  }
+
   async createCollectionField(collectionId, fieldSpec) {
     const col = this.collections.get(collectionId);
     if (!col) throw new Error(`Collection "${collectionId}" not found.`);

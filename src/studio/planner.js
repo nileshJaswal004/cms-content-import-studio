@@ -133,6 +133,7 @@ export async function buildImportPlan({
   mapping,
   actor,
   ignoreMissingOptionalRefs = false,
+  externalDuplicateSlugs = null,
   ttlMs = DEFAULT_PLAN_TTL_MS
 }) {
   const schema = await cmsClient.getCollectionSchema(collectionId);
@@ -232,8 +233,9 @@ export async function buildImportPlan({
       if (RESERVED_SLUGS.has(slug)) {
         issues.push(`Slug "${slug}" is a reserved system slug.`);
       }
-      if ((slugCounts.get(slug) || 0) > 1) {
-        issues.push(`Duplicate input slug "${slug}" appears ${slugCounts.get(slug)} times in this CSV.`);
+      const dupCount = externalDuplicateSlugs?.[slug] ?? (slugCounts.get(slug) || 0);
+      if (dupCount > 1) {
+        issues.push(`Duplicate input slug "${slug}" appears ${dupCount} times in this CSV.`);
       }
     }
 

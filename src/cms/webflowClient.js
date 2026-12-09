@@ -178,6 +178,49 @@ export class WebflowCmsClient {
     });
   }
 
+  async createStagedItemsBulk(collectionId, locale, fieldDataList, options = { isDraft: true }) {
+    const created = [];
+    for (let i = 0; i < fieldDataList.length; i += 100) {
+      const chunk = fieldDataList.slice(i, i + 100).map((fieldData) => {
+        const entry = {
+          isArchived: false,
+          isDraft: options.isDraft !== false,
+          fieldData
+        };
+        if (locale && locale !== 'primary') entry.cmsLocaleId = locale;
+        return entry;
+      });
+      const data = await this.request(`/collections/${encodeURIComponent(collectionId)}/items`, {
+        method: 'POST',
+        body: { items: chunk }
+      });
+      created.push(...(data?.items || []));
+    }
+    return created;
+  }
+
+  async updateStagedItemsBulk(collectionId, locale, updatesList, options = { isDraft: true }) {
+    const updated = [];
+    for (let i = 0; i < updatesList.length; i += 100) {
+      const chunk = updatesList.slice(i, i + 100).map(({ itemId, fieldData }) => {
+        const entry = {
+          id: itemId,
+          isArchived: false,
+          isDraft: options.isDraft !== false,
+          fieldData
+        };
+        if (locale && locale !== 'primary') entry.cmsLocaleId = locale;
+        return entry;
+      });
+      const data = await this.request(`/collections/${encodeURIComponent(collectionId)}/items`, {
+        method: 'PATCH',
+        body: { items: chunk }
+      });
+      updated.push(...(data?.items || []));
+    }
+    return updated;
+  }
+
   async createCollectionField(collectionId, fieldSpec) {
     const body = {
       displayName: fieldSpec.displayName,

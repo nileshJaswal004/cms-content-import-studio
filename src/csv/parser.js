@@ -1,5 +1,6 @@
-export const DEFAULT_MAX_BYTES = Number(process.env.MAX_CSV_MB || 10) * 1024 * 1024; // 10 MB default
-export const DEFAULT_MAX_ROWS = Number(process.env.MAX_CSV_ROWS || 1000);
+const _env = typeof process !== 'undefined' && process.env ? process.env : {};
+export const DEFAULT_MAX_BYTES = Number(_env.MAX_CSV_MB || 25) * 1024 * 1024; // 25 MB default
+export const DEFAULT_MAX_ROWS = Number(_env.MAX_CSV_ROWS || 10000);
 
 export class CsvParseError extends Error {
   constructor(message, code = 'CSV_PARSE_ERROR', details = {}) {
@@ -11,7 +12,8 @@ export class CsvParseError extends Error {
 }
 
 /**
- * Decode a Buffer or string as strict UTF-8, strip UTF-8 BOM, and parse RFC-4180 CSV.
+ * Decode a Buffer, Uint8Array, or string as strict UTF-8, strip UTF-8 BOM, and parse RFC-4180 CSV.
+ * Works identically in both Node.js and modern browsers.
  * Rejects malformed quotes, blank/duplicate headers, inconsistent row lengths, and limit violations.
  */
 export function parseCsv(input, options = {}) {
@@ -19,7 +21,9 @@ export function parseCsv(input, options = {}) {
   const maxRows = options.maxRows ?? DEFAULT_MAX_ROWS;
 
   let text;
-  if (Buffer.isBuffer(input)) {
+  const isBinary =
+    (typeof Buffer !== 'undefined' && Buffer.isBuffer(input)) || input instanceof Uint8Array;
+  if (isBinary) {
     if (input.byteLength > maxBytes) {
       throw new CsvParseError(
         `CSV file exceeds maximum allowed size of ${Math.round(maxBytes / (1024 * 1024))} MB.`,
@@ -34,7 +38,7 @@ export function parseCsv(input, options = {}) {
       throw new CsvParseError('File is not valid UTF-8.', 'INVALID_UTF8');
     }
   } else if (typeof input === 'string') {
-    const byteLength = Buffer.byteLength(input, 'utf8');
+    const byteLength = new TextEncoder().encode(input).byteLength;
     if (byteLength > maxBytes) {
       throw new CsvParseError(
         `CSV content exceeds maximum allowed size of ${Math.round(maxBytes / (1024 * 1024))} MB.`,
@@ -44,7 +48,7 @@ export function parseCsv(input, options = {}) {
     }
     text = input;
   } else {
-    throw new CsvParseError('CSV input must be a Buffer or string.', 'INVALID_INPUT');
+    throw new CsvParseError('CSV input must be a Buffer, Uint8Array, or string.', 'INVALID_INPUT');
   }
 
   // Strip UTF-8 BOM if present
