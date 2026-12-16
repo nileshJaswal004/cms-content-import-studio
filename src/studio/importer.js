@@ -501,53 +501,40 @@ export class ImportCoordinator {
             }
             continue;
           } catch (bulkErr) {
-            if (isCmsPlanLimitError(bulkErr) && chunk.length > 5) {
-              // Sub-chunk into 5-item bulk calls so we only fall back to row-by-row on the final <=5 items
-              const tail = [];
-              for (let s = 0; s < chunk.length; s += 5) {
-                const sub = chunk.slice(s, s + 5);
-                if (limitReached || tail.length > 0) {
-                  tail.push(...sub);
-                  continue;
+            if (isCmsPlanLimitError(bulkErr)) {
+              limitReached = true;
+              limitMessage =
+                'Maximum Webflow CMS items limit reached on your current site plan. Add CMS Hosting in Webflow to create more items.';
+              for (let j = 0; j < chunk.length; j++) {
+                const r = chunk[j];
+                const operationId = `op_${crypto.randomBytes(5).toString('hex')}`;
+                if (j === 0) {
+                  summary.failed++;
+                  ledger.push({
+                    operationId,
+                    rowNumber: r.rowNumber,
+                    slug: r.slug,
+                    action: 'create',
+                    outcome: 'failed',
+                    itemId: null,
+                    error: limitMessage
+                  });
+                } else {
+                  summary.skipped++;
+                  ledger.push({
+                    operationId,
+                    rowNumber: r.rowNumber,
+                    slug: r.slug,
+                    action: 'create',
+                    outcome: 'skipped',
+                    itemId: null,
+                    error: 'Stopped: Webflow CMS item limit reached on your current plan.'
+                  });
                 }
-                if (sub.length > 1) {
-                  try {
-                    const subCreated = await cmsClient.createStagedItemsBulk(
-                      collectionId,
-                      locale,
-                      sub.map((r) => ({
-                        fieldData: r.patchFieldData,
-                        isDraft: r.publishState?.isDraft !== false,
-                        isArchived: Boolean(r.publishState?.isArchived)
-                      })),
-                      { isDraft: true }
-                    );
-                    for (let j = 0; j < sub.length; j++) {
-                      const r = sub[j];
-                      const created = subCreated[j];
-                      summary.completed++;
-                      summary.created++;
-                      ledger.push({
-                        operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
-                        rowNumber: r.rowNumber,
-                        slug: r.slug,
-                        action: 'create',
-                        outcome: 'completed',
-                        itemId: created?.id || null,
-                        error: null
-                      });
-                    }
-                    continue;
-                  } catch {
-                    tail.push(...sub);
-                    continue;
-                  }
-                }
-                tail.push(...sub);
               }
-              remainingChunk = tail;
+              continue;
             }
-            // Fall back to row-by-row for remainingChunk
+            // Fall back to row-by-row only for non-plan-limit (e.g. per-row validation) errors
           }
         }
 
