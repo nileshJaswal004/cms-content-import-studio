@@ -501,11 +501,11 @@ export class ImportCoordinator {
             }
             continue;
           } catch (bulkErr) {
-            if (isCmsPlanLimitError(bulkErr) && chunk.length > 10) {
-              // Sub-chunk into 10-item bulk calls so we only fall back to row-by-row on the final partial slice
+            if (isCmsPlanLimitError(bulkErr) && chunk.length > 5) {
+              // Sub-chunk into 5-item bulk calls so we only fall back to row-by-row on the final <=5 items
               const tail = [];
-              for (let s = 0; s < chunk.length; s += 10) {
-                const sub = chunk.slice(s, s + 10);
+              for (let s = 0; s < chunk.length; s += 5) {
+                const sub = chunk.slice(s, s + 5);
                 if (limitReached || tail.length > 0) {
                   tail.push(...sub);
                   continue;

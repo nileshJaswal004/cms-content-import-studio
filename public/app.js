@@ -1041,18 +1041,21 @@ async function commitImport() {
           Math.round(((processedEligible + batchRows.length) / Math.max(1, eligible.length)) * 100) - 2
         );
         let tricklePct = batchStartPct;
-        setProgressVisual(tricklePct, `${processedEligible} of ${eligible.length} records`);
+        const batchStartedAt = Date.now();
+        setProgressVisual(tricklePct, `${processedEligible} of ${eligible.length} records · Batch ${i + 1}/${batches.length}`);
 
         const trickleTimer = setInterval(() => {
+          const elapsedSec = Math.floor((Date.now() - batchStartedAt) / 1000);
           if (tricklePct < batchEndPct) {
             tricklePct = Math.min(batchEndPct, tricklePct + 1);
-            const approxDone = Math.min(
-              processedEligible + batchRows.length,
-              Math.round((tricklePct / 100) * eligible.length)
-            );
-            setProgressVisual(tricklePct, `${approxDone} of ${eligible.length} records`);
           }
-        }, 400);
+          const approxDone = Math.min(
+            processedEligible + batchRows.length,
+            Math.round((tricklePct / 100) * eligible.length)
+          );
+          const timeSuffix = elapsedSec >= 2 ? ` (${elapsedSec}s)` : '';
+          setProgressVisual(tricklePct, `${approxDone} of ${eligible.length} records · Batch ${i + 1}/${batches.length}${timeSuffix}`);
+        }, 500);
 
         let res;
         try {
@@ -1061,7 +1064,7 @@ async function commitImport() {
             body: JSON.stringify({
               collectionId: state.plan.collectionId,
               locale: state.plan.locale,
-              schemaHash: state.plan.schemaHash,
+              schemaHash: i === 0 ? state.plan.schemaHash : null,
               rows: payloadRows
             })
           });
