@@ -17,6 +17,50 @@ function isCmsPlanLimitError(err) {
   );
 }
 
+function applyCachedImageFileIds(fieldData = {}, cache) {
+  if (!cache || cache.size === 0 || !fieldData || typeof fieldData !== 'object') return fieldData;
+  let changed = false;
+  const next = { ...fieldData };
+  for (const [k, v] of Object.entries(next)) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.url === 'string' && cache.has(v.url)) {
+      next[k] = { fileId: cache.get(v.url) };
+      changed = true;
+    } else if (Array.isArray(v)) {
+      let arrChanged = false;
+      const mapped = v.map((item) => {
+        if (item && typeof item === 'object' && typeof item.url === 'string' && cache.has(item.url)) {
+          arrChanged = true;
+          return { fileId: cache.get(item.url) };
+        }
+        return item;
+      });
+      if (arrChanged) {
+        next[k] = mapped;
+        changed = true;
+      }
+    }
+  }
+  return changed ? next : fieldData;
+}
+
+function cacheReturnedImageFileIds(sentFieldData = {}, returnedFieldData = {}, cache) {
+  if (!cache || !sentFieldData || !returnedFieldData) return;
+  for (const [k, sentVal] of Object.entries(sentFieldData)) {
+    const retVal = returnedFieldData[k];
+    if (sentVal && typeof sentVal === 'object' && !Array.isArray(sentVal) && typeof sentVal.url === 'string') {
+      if (retVal && typeof retVal === 'object' && retVal.fileId) {
+        cache.set(sentVal.url, retVal.fileId);
+      }
+    } else if (Array.isArray(sentVal) && Array.isArray(retVal)) {
+      for (let idx = 0; idx < sentVal.length; idx++) {
+        const su = sentVal[idx]?.url;
+        const rf = retVal[idx]?.fileId;
+        if (typeof su === 'string' && rf) cache.set(su, rf);
+      }
+    }
+  }
+}
+
 export class ImportCoordinator {
   constructor(options = {}) {
     this.collectionLocks = new Map(); // `${collectionId}:${locale}` -> Promise chain
@@ -205,8 +249,9 @@ export class ImportCoordinator {
 
         let haltedOnAmbiguous = false;
         let haltedOnPlanLimit = false;
+        const imageAssetCache = new Map();
 
-        for (const row of plan.rows) {
+        const processRow = async (row) => {
           const operationId = `op_${crypto.randomBytes(5).toString('hex')}`;
 
           if (row.classification === 'Unchanged' || row.classification === 'Conflict' || excludedSet.has(row.rowNumber)) {
@@ -226,7 +271,7 @@ export class ImportCoordinator {
               error: skipReason
             });
             onProgress?.(job);
-            continue;
+            return;
           }
 
           if (haltedOnAmbiguous) {
@@ -241,7 +286,7 @@ export class ImportCoordinator {
               error: 'Stopped after ambiguous write result on an earlier row. Re-preview before retrying.'
             });
             onProgress?.(job);
-            continue;
+            return;
           }
 
           if (haltedOnPlanLimit && row.classification === 'Create') {
@@ -256,7 +301,7 @@ export class ImportCoordinator {
               error: 'Stopped: Webflow CMS item limit reached on your current plan.'
             });
             onProgress?.(job);
-            continue;
+            return;
           }
 
           // Per-row pre-write recheck
@@ -275,11 +320,12 @@ export class ImportCoordinator {
                 error: 'Target item changed in CMS right before write (drift detected).'
               });
               onProgress?.(job);
-              continue;
+              return;
             }
           }
 
           try {
+            const fieldDataToSend = applyCachedImageFileIds(row.patchFieldData, imageAssetCache);
             if (row.classification === 'Create') {
               const rowOpts = {
                 isDraft: row.publishState?.isDraft !== false,
@@ -288,9 +334,10 @@ export class ImportCoordinator {
               const created = await cmsClient.createStagedItem(
                 plan.collectionId,
                 plan.locale,
-                row.patchFieldData,
+                fieldDataToSend,
                 rowOpts
               );
+              cacheReturnedImageFileIds(fieldDataToSend, created?.fieldData, imageAssetCache);
               job.summary.completed++;
               job.summary.created++;
               job.ledger.push({
@@ -311,9 +358,10 @@ export class ImportCoordinator {
                 plan.collectionId,
                 row.targetItemId,
                 plan.locale,
-                row.patchFieldData,
+                fieldDataToSend,
                 rowOpts
               );
+              cacheReturnedImageFileIds(fieldDataToSend, updated?.fieldData, imageAssetCache);
               job.summary.completed++;
               job.summary.updated++;
               job.ledger.push({
@@ -343,7 +391,7 @@ export class ImportCoordinator {
                 error: job.limitMessage
               });
               onProgress?.(job);
-              continue;
+              return;
             }
             // Reconcile uncertain write (timeout / 5xx / network error) by slug & item ID before retrying
             const reconciled = await reconcileUncertainWrite(cmsClient, plan.collectionId, plan.locale, row);
@@ -387,7 +435,18 @@ export class ImportCoordinator {
           }
 
           onProgress?.(job);
-        }
+        };
+
+        const concurrency = plan.rows.length > 5 ? 3 : 1;
+        let nextIdx = 0;
+        const worker = async () => {
+          while (nextIdx < plan.rows.length) {
+            const idx = nextIdx++;
+            await processRow(plan.rows[idx]);
+          }
+        };
+        await Promise.all(Array.from({ length: concurrency }, worker));
+        job.ledger.sort((a, b) => a.rowNumber - b.rowNumber);
 
         if (job.summary.uncertain > 0) {
           job.status = 'halted_ambiguous';
