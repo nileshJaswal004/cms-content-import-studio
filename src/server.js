@@ -79,8 +79,8 @@ function normalizeRemoteCsvUrl(rawUrl) {
     throw Object.assign(new Error('Private or reserved IP addresses are not allowed.'), { status: 400 });
   }
 
-  // Auto-rewrite Google Sheets share/edit URLs to CSV export URL
-  if (host === 'docs.google.com') {
+  // Auto-rewrite Google Sheets share/edit URLs to CSV export URL (preserve /d/e/.../pub URLs as-is)
+  if (host === 'docs.google.com' && !parsed.pathname.startsWith('/spreadsheets/d/e/') && !parsed.pathname.includes('/pub')) {
     const m = parsed.pathname.match(/^\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
     if (m) {
       const sheetId = m[1];
