@@ -869,6 +869,32 @@ export function createStudioApp(options = {}) {
             return;
           }
 
+          const wantsStream = url.searchParams.get('stream') === '1';
+          if (wantsStream) {
+            res.writeHead(200, {
+              'Content-Type': 'application/x-ndjson; charset=utf-8',
+              'Cache-Control': 'no-cache, no-transform',
+              Connection: 'keep-alive'
+            });
+            try {
+              const batch = await coordinator.executeBatchCommit({
+                cmsClient: ctx.cmsClient,
+                collectionId,
+                locale,
+                schemaHash: body.schemaHash || null,
+                rows,
+                actor,
+                onProgress: (p) => {
+                  res.write(`${JSON.stringify({ type: 'progress', ...p })}\n`);
+                }
+              });
+              res.end(`${JSON.stringify({ type: 'done', batch })}\n`);
+            } catch (streamErr) {
+              res.end(`${JSON.stringify({ type: 'error', error: streamErr.message || 'Batch commit failed' })}\n`);
+            }
+            return;
+          }
+
           const batch = await coordinator.executeBatchCommit({
             cmsClient: ctx.cmsClient,
             collectionId,

@@ -418,7 +418,7 @@ export class ImportCoordinator {
    * Stateless batch commit for chunked / serverless execution (up to 100 items per Webflow Bulk API call,
    * with automatic row-by-row fallback and 409 CMS plan-limit fail-fast halting).
    */
-  async executeBatchCommit({ cmsClient, collectionId, locale, schemaHash, rows = [], actor }) {
+  async executeBatchCommit({ cmsClient, collectionId, locale, schemaHash, rows = [], actor, onProgress }) {
     return this.withCollectionLock(collectionId, locale, async () => {
       if (schemaHash) {
         const currentSchema = await cmsClient.getCollectionSchema(collectionId);
@@ -434,6 +434,17 @@ export class ImportCoordinator {
       const ledger = [];
       let limitReached = false;
       let limitMessage = null;
+      const emitProgress = () => {
+        if (typeof onProgress === 'function') {
+          onProgress({
+            completed: summary.completed,
+            processed: ledger.length,
+            created: summary.created,
+            updated: summary.updated,
+            failed: summary.failed
+          });
+        }
+      };
 
       const creates = rows.filter((r) => r.classification === 'Create');
       const updates = rows.filter((r) => r.classification === 'Update');
@@ -500,6 +511,7 @@ export class ImportCoordinator {
                 error: null
               });
             }
+            emitProgress();
             continue;
           } catch (bulkErr) {
             if (isCmsPlanLimitError(bulkErr)) {
@@ -528,6 +540,7 @@ export class ImportCoordinator {
                       itemId: created?.id || null,
                       error: null
                     });
+                    emitProgress();
                     return { halted: false };
                   } catch (singleErr) {
                     if (isCmsPlanLimitError(singleErr)) {
@@ -596,6 +609,7 @@ export class ImportCoordinator {
                         error: null
                       });
                     }
+                    emitProgress();
                   } catch (halfErr) {
                     if (isCmsPlanLimitError(halfErr)) {
                       if (half.length === 1) {
@@ -704,6 +718,7 @@ export class ImportCoordinator {
               itemId: created?.id || null,
               error: null
             });
+            emitProgress();
           } catch (writeErr) {
             if (isCmsPlanLimitError(writeErr)) {
               limitReached = true;
@@ -767,6 +782,7 @@ export class ImportCoordinator {
                 error: null
               });
             }
+            emitProgress();
             continue;
           } catch (bulkUpdateErr) {
             console.warn(`[CMS Import Studio] Bulk update fallback (${bulkUpdateErr.status || 'err'}): ${bulkUpdateErr.message}`);

@@ -1037,24 +1037,28 @@ async function commitImport() {
 
         const batchRealPct = Math.max(5, Math.round((processedEligible / Math.max(1, eligible.length)) * 100));
         const batchStartedAt = Date.now();
+        let liveBatchDone = 0;
         setProgressVisual(
           batchRealPct,
-          `${processedEligible} of ${eligible.length} completed · Writing batch ${i + 1} of ${batches.length} (${payloadRows.length} items)…`
+          `${processedEligible} of ${eligible.length} completed · Batch ${i + 1} of ${batches.length}`
         );
 
         const trickleTimer = setInterval(() => {
           const elapsedSec = Math.floor((Date.now() - batchStartedAt) / 1000);
+          const totalDone = processedEligible + liveBatchDone;
+          const pct = Math.max(5, Math.round((totalDone / Math.max(1, eligible.length)) * 100));
           const timeSuffix = elapsedSec >= 1 ? ` (${elapsedSec}s)` : '';
           setProgressVisual(
-            batchRealPct,
-            `${processedEligible} of ${eligible.length} completed · Writing batch ${i + 1} of ${batches.length} (${payloadRows.length} items)…${timeSuffix}`
+            pct,
+            `${totalDone} of ${eligible.length} completed · Batch ${i + 1} of ${batches.length}${timeSuffix}`
           );
         }, 1000);
 
         let res;
         try {
-          res = await api('/api/studio/commit-batch', {
+          const rawRes = await fetch('/api/studio/commit-batch?stream=1', {
             method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               collectionId: state.plan.collectionId,
               locale: state.plan.locale,
@@ -1062,6 +1066,43 @@ async function commitImport() {
               rows: payloadRows
             })
           });
+          if (!rawRes.ok) {
+            const errPayload = await rawRes.json().catch(() => ({}));
+            throw new Error(errPayload.error || `Batch commit failed (${rawRes.status})`);
+          }
+          if (rawRes.body && typeof rawRes.body.getReader === 'function') {
+            const reader = rawRes.body.getReader();
+            const decoder = new TextDecoder();
+            let buf = '';
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buf += decoder.decode(value, { stream: true });
+              let nlIdx;
+              while ((nlIdx = buf.indexOf('\n')) >= 0) {
+                const line = buf.slice(0, nlIdx).trim();
+                buf = buf.slice(nlIdx + 1);
+                if (!line) continue;
+                const evt = JSON.parse(line);
+                if (evt.type === 'progress') {
+                  liveBatchDone = evt.processed || evt.completed || 0;
+                  const totalDone = processedEligible + liveBatchDone;
+                  const pct = Math.max(5, Math.round((totalDone / Math.max(1, eligible.length)) * 100));
+                  setProgressVisual(
+                    pct,
+                    `${totalDone} of ${eligible.length} completed · Batch ${i + 1} of ${batches.length}`
+                  );
+                } else if (evt.type === 'done') {
+                  res = { batch: evt.batch };
+                } else if (evt.type === 'error') {
+                  throw new Error(evt.error || 'Batch commit failed');
+                }
+              }
+            }
+          } else {
+            res = await rawRes.json();
+          }
+          if (!res?.batch) throw new Error('Incomplete batch response from server.');
         } finally {
           clearInterval(trickleTimer);
         }
