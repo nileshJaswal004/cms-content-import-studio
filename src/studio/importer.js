@@ -629,7 +629,37 @@ export class ImportCoordinator {
                       }
                       return { halted: true };
                     }
-                    throw halfErr;
+                    if (half.length > 1) {
+                      const subRes = await binaryFillCreates(half);
+                      if (subRes?.halted) {
+                        const tailStart = hIdx === 0 ? mid : slice.length;
+                        for (let t = tailStart; t < slice.length; t++) {
+                          const r = slice[t];
+                          summary.skipped++;
+                          ledger.push({
+                            operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
+                            rowNumber: r.rowNumber,
+                            slug: r.slug,
+                            action: 'create',
+                            outcome: 'skipped',
+                            itemId: null,
+                            error: 'Stopped: Webflow CMS item limit reached on your current plan.'
+                          });
+                        }
+                        return { halted: true };
+                      }
+                      continue;
+                    }
+                    summary.failed++;
+                    ledger.push({
+                      operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
+                      rowNumber: half[0].rowNumber,
+                      slug: half[0].slug,
+                      action: 'create',
+                      outcome: 'failed',
+                      itemId: null,
+                      error: halfErr.message
+                    });
                   }
                 }
                 return { halted: false };
