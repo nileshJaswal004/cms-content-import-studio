@@ -1037,19 +1037,17 @@ async function commitImport() {
 
         const batchRealPct = Math.max(5, Math.round((processedEligible / Math.max(1, eligible.length)) * 100));
         const batchStartedAt = Date.now();
-        let liveStatusText = `${processedEligible} of ${eligible.length} records · Batch ${i + 1} of ${batches.length}`;
-        let livePct = batchRealPct;
-        setProgressVisual(livePct, liveStatusText);
+        const baseText = `${processedEligible} of ${eligible.length} records · Batch ${i + 1} of ${batches.length}`;
+        setProgressVisual(batchRealPct, baseText);
         const timer = setInterval(() => {
           const s = Math.floor((Date.now() - batchStartedAt) / 1000);
-          setProgressVisual(livePct, s > 0 ? `${liveStatusText} (${s}s)` : liveStatusText);
+          setProgressVisual(batchRealPct, s > 0 ? `${baseText} (${s}s)` : baseText);
         }, 1000);
 
         let res;
         try {
-          const rawRes = await fetch('/api/studio/commit-batch?stream=1', {
+          res = await api('/api/studio/commit-batch', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               collectionId: state.plan.collectionId,
               locale: state.plan.locale,
@@ -1057,41 +1055,6 @@ async function commitImport() {
               rows: payloadRows
             })
           });
-          if (!rawRes.ok) {
-            const errPayload = await rawRes.json().catch(() => ({}));
-            throw new Error(errPayload.error || `Batch commit failed (${rawRes.status})`);
-          }
-          if (rawRes.body && typeof rawRes.body.getReader === 'function') {
-            const reader = rawRes.body.getReader();
-            const decoder = new TextDecoder();
-            let buf = '';
-            while (true) {
-              const { value, done } = await reader.read();
-              if (done) break;
-              buf += decoder.decode(value, { stream: true });
-              let nlIdx;
-              while ((nlIdx = buf.indexOf('\n')) >= 0) {
-                const line = buf.slice(0, nlIdx).trim();
-                buf = buf.slice(nlIdx + 1);
-                if (!line) continue;
-                const evt = JSON.parse(line);
-                if (evt.type === 'progress') {
-                  const totalDone = processedEligible + (evt.processed || evt.completed || 0);
-                  livePct = Math.max(5, Math.round((totalDone / Math.max(1, eligible.length)) * 100));
-                  liveStatusText = `${totalDone} of ${eligible.length} records (${summary.created + (evt.created || 0)} created, ${summary.updated + (evt.updated || 0)} updated, ${summary.failed + (evt.failed || 0)} failed)`;
-                  const s = Math.floor((Date.now() - batchStartedAt) / 1000);
-                  setProgressVisual(livePct, s > 0 ? `${liveStatusText} (${s}s)` : liveStatusText);
-                } else if (evt.type === 'done') {
-                  res = { batch: evt.batch };
-                } else if (evt.type === 'error') {
-                  throw new Error(evt.error || 'Batch commit failed');
-                }
-              }
-            }
-          } else {
-            res = await rawRes.json();
-          }
-          if (!res?.batch) throw new Error('Incomplete batch response from server.');
         } finally {
           clearInterval(timer);
         }

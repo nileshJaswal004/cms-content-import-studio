@@ -17,53 +17,6 @@ function isCmsPlanLimitError(err) {
   );
 }
 
-function isRemoteFileImportError(err) {
-  if (!err || err.status !== 400) return false;
-  return String(err.message || '').toLowerCase().includes('remote file failed to import');
-}
-
-function stripBrokenRemoteImageFields(fieldData = {}, errorMessage = '') {
-  const msg = String(errorMessage || '');
-  const next = { ...fieldData };
-  let removed = false;
-  for (const [k, v] of Object.entries(next)) {
-    if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.url === 'string') {
-      if (!msg.includes('http') || msg.includes(v.url)) {
-        delete next[k];
-        removed = true;
-      }
-    } else if (Array.isArray(v)) {
-      const filtered = v.filter((item) => {
-        const u = item && typeof item === 'object' ? item.url : typeof item === 'string' ? item : null;
-        if (!u) return true;
-        if (!msg.includes('http') || msg.includes(u)) {
-          removed = true;
-          return false;
-        }
-        return true;
-      });
-      if (filtered.length !== v.length) next[k] = filtered;
-    } else if (typeof v === 'string' && /^https?:\/\//i.test(v) && msg.includes(v)) {
-      delete next[k];
-      removed = true;
-    } else if (typeof v === 'string' && msg.includes('http') && /<img\b/i.test(v)) {
-      const urls = [...new Set(msg.match(/https?:\/\/[^\s"'<>]+/g) || [])];
-      let html = v;
-      for (const u of urls) {
-        if (html.includes(u)) {
-          const escaped = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          html = html.replace(new RegExp(`<img\\b[^>]*src=["']${escaped}["'][^>]*>`, 'gi'), '');
-        }
-      }
-      if (html !== v) {
-        next[k] = html;
-        removed = true;
-      }
-    }
-  }
-  return removed ? next : null;
-}
-
 export class ImportCoordinator {
   constructor(options = {}) {
     this.collectionLocks = new Map(); // `${collectionId}:${locale}` -> Promise chain
@@ -419,41 +372,6 @@ export class ImportCoordinator {
                 itemId: row.targetItemId,
                 error: `Uncertain write (${writeErr.message}). Reconciliation was ambiguous; generate a fresh preview.`
               });
-            } else if (isRemoteFileImportError(writeErr)) {
-              const cleanedFieldData = stripBrokenRemoteImageFields(r.patchFieldData, writeErr.message);
-              if (cleanedFieldData) {
-                try {
-                  const created = await cmsClient.createStagedItem(collectionId, locale, cleanedFieldData, {
-                    isDraft: r.publishState?.isDraft !== false,
-                    isArchived: Boolean(r.publishState?.isArchived)
-                  });
-                  summary.completed++;
-                  summary.created++;
-                  ledger.push({
-                    operationId,
-                    rowNumber: r.rowNumber,
-                    slug: r.slug,
-                    action: 'create',
-                    outcome: 'completed',
-                    itemId: created?.id || null,
-                    error: null
-                  });
-                  emitProgress();
-                  continue;
-                } catch (retryErr) {
-                  writeErr = retryErr;
-                }
-              }
-              summary.failed++;
-              ledger.push({
-                operationId,
-                rowNumber: r.rowNumber,
-                slug: r.slug,
-                action: 'create',
-                outcome: 'failed',
-                itemId: null,
-                error: writeErr.message
-              });
             } else {
               job.summary.failed++;
               job.ledger.push({
@@ -499,7 +417,7 @@ export class ImportCoordinator {
    * Stateless batch commit for chunked / serverless execution (up to 100 items per Webflow Bulk API call,
    * with automatic row-by-row fallback and 409 CMS plan-limit fail-fast halting).
    */
-  async executeBatchCommit({ cmsClient, collectionId, locale, schemaHash, rows = [], actor, onProgress }) {
+  async executeBatchCommit({ cmsClient, collectionId, locale, schemaHash, rows = [], actor }) {
     return this.withCollectionLock(collectionId, locale, async () => {
       if (schemaHash) {
         const currentSchema = await cmsClient.getCollectionSchema(collectionId);
@@ -515,17 +433,6 @@ export class ImportCoordinator {
       const ledger = [];
       let limitReached = false;
       let limitMessage = null;
-      const emitProgress = () => {
-        if (typeof onProgress === 'function') {
-          onProgress({
-            completed: summary.completed,
-            processed: ledger.length,
-            created: summary.created,
-            updated: summary.updated,
-            failed: summary.failed
-          });
-        }
-      };
 
       const creates = rows.filter((r) => r.classification === 'Create');
       const updates = rows.filter((r) => r.classification === 'Update');
@@ -563,7 +470,6 @@ export class ImportCoordinator {
           continue;
         }
 
-        let remainingChunk = chunk;
         const canBulk = typeof cmsClient.createStagedItemsBulk === 'function' && chunk.length > 1;
         if (canBulk) {
           try {
@@ -592,66 +498,16 @@ export class ImportCoordinator {
                 error: null
               });
             }
-            emitProgress();
             continue;
           } catch (bulkErr) {
-            console.warn(`[CMS Import Studio] Bulk create error (${bulkErr.status || 'err'}): ${bulkErr.message}`);
-            if (!isCmsPlanLimitError(bulkErr) && chunk.length > 10) {
-              // Sub-chunk non-409 bulk errors into 10-item bulk calls
-              const badSlices = [];
-              for (let s = 0; s < chunk.length; s += 10) {
-                const sub = chunk.slice(s, s + 10);
-                if (limitReached) {
-                  badSlices.push(...sub);
-                  continue;
-                }
-                if (sub.length > 1) {
-                  try {
-                    const subCreated = await cmsClient.createStagedItemsBulk(
-                      collectionId,
-                      locale,
-                      sub.map((r) => ({
-                        fieldData: r.patchFieldData,
-                        isDraft: r.publishState?.isDraft !== false,
-                        isArchived: Boolean(r.publishState?.isArchived)
-                      })),
-                      { isDraft: true }
-                    );
-                    for (let j = 0; j < sub.length; j++) {
-                      const r = sub[j];
-                      const created = subCreated[j];
-                      summary.completed++;
-                      summary.created++;
-                      ledger.push({
-                        operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
-                        rowNumber: r.rowNumber,
-                        slug: r.slug,
-                        action: 'create',
-                        outcome: 'completed',
-                        itemId: created?.id || null,
-                        error: null
-                      });
-                    }
-                    emitProgress();
-                    continue;
-                  } catch (subErr) {
-                    if (isCmsPlanLimitError(subErr)) {
-                      limitReached = true;
-                      limitMessage =
-                        'Maximum Webflow CMS items limit reached on your current site plan. Add CMS Hosting in Webflow to create more items.';
-                    }
-                    badSlices.push(...sub);
-                    continue;
-                  }
-                }
-                badSlices.push(...sub);
-              }
-              remainingChunk = badSlices;
+            if (isCmsPlanLimitError(bulkErr)) {
+              // Fall through to row-by-row for this chunk so any remaining slots succeed before hitting 409
             }
+            // Fall back to row-by-row for this chunk on partial/validation error
           }
         }
 
-        for (const r of remainingChunk) {
+        for (const r of chunk) {
           const operationId = `op_${crypto.randomBytes(5).toString('hex')}`;
           if (limitReached) {
             summary.skipped++;
@@ -682,7 +538,6 @@ export class ImportCoordinator {
               itemId: created?.id || null,
               error: null
             });
-            emitProgress();
           } catch (writeErr) {
             if (isCmsPlanLimitError(writeErr)) {
               limitReached = true;
@@ -697,41 +552,6 @@ export class ImportCoordinator {
                 outcome: 'failed',
                 itemId: null,
                 error: limitMessage
-              });
-            } else if (isRemoteFileImportError(writeErr)) {
-              const cleanedFieldData = stripBrokenRemoteImageFields(r.patchFieldData, writeErr.message);
-              if (cleanedFieldData) {
-                try {
-                  const created = await cmsClient.createStagedItem(collectionId, locale, cleanedFieldData, {
-                    isDraft: r.publishState?.isDraft !== false,
-                    isArchived: Boolean(r.publishState?.isArchived)
-                  });
-                  summary.completed++;
-                  summary.created++;
-                  ledger.push({
-                    operationId,
-                    rowNumber: r.rowNumber,
-                    slug: r.slug,
-                    action: 'create',
-                    outcome: 'completed',
-                    itemId: created?.id || null,
-                    error: null
-                  });
-                  emitProgress();
-                  continue;
-                } catch (retryErr) {
-                  writeErr = retryErr;
-                }
-              }
-              summary.failed++;
-              ledger.push({
-                operationId,
-                rowNumber: r.rowNumber,
-                slug: r.slug,
-                action: 'create',
-                outcome: 'failed',
-                itemId: null,
-                error: writeErr.message
               });
             } else {
               summary.failed++;
@@ -781,7 +601,6 @@ export class ImportCoordinator {
                 error: null
               });
             }
-            emitProgress();
             continue;
           } catch {
             // Fall back to row-by-row for this chunk
