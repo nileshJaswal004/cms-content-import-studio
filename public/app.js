@@ -717,54 +717,75 @@ async function generatePreview() {
       if (c > 1) duplicateSlugs[s] = c;
     }
 
-    const chunks = chunkRowsBySize(state.parsedRows || [], 250, 1.5 * 1024 * 1024);
-    const allRows = [];
-    const counts = { create: 0, update: 0, unchanged: 0, conflict: 0, filtered: 0, total: 0 };
-    let schemaHash = null;
-    let collectionName = '';
-
-    for (let i = 0; i < chunks.length; i++) {
-      if (chunks.length > 1) {
-        els.btnGeneratePreview.textContent = `Previewing ${allRows.length}/${state.totalRows}…`;
-      }
-      const res = await api('/api/studio/preview-chunk', {
+    if ((state.parsedRows || []).length <= 100 && state.csvText && state.csvText.length < 3 * 1024 * 1024) {
+      const res = await api('/api/studio/preview', {
         method: 'POST',
         body: JSON.stringify({
           collectionId: state.collectionId,
           locale: state.locale,
-          headers: state.headers,
-          rows: chunks[i],
+          csvText: state.csvText,
           mapping: state.mapping,
+          previousPlanId: state.plan?.chunkedMode ? null : state.plan?.planId || null,
           ignoreMissingOptionalRefs,
           autoGenerateSlug,
           transforms: state.transforms || {},
-          rowFilter,
-          duplicateSlugs
+          rowFilter
         })
       });
-      const c = res.chunk;
-      schemaHash = c.schemaHash;
-      collectionName = c.collectionName;
-      counts.create += c.counts.create;
-      counts.update += c.counts.update;
-      counts.unchanged += c.counts.unchanged;
-      counts.conflict += c.counts.conflict;
-      counts.filtered += c.counts.filtered || 0;
-      counts.total += c.counts.total;
-      allRows.push(...c.rows);
-    }
+      state.plan = {
+        ...res.plan,
+        chunkedMode: false
+      };
+    } else {
+      const chunks = chunkRowsBySize(state.parsedRows || [], 250, 1.5 * 1024 * 1024);
+      const allRows = [];
+      const counts = { create: 0, update: 0, unchanged: 0, conflict: 0, filtered: 0, total: 0 };
+      let schemaHash = null;
+      let collectionName = '';
 
-    state.plan = {
-      planId: `chunked_${Date.now()}`,
-      chunkedMode: true,
-      collectionId: state.collectionId,
-      collectionName,
-      locale: state.locale,
-      schemaHash,
-      canImport: counts.conflict === 0 && counts.create + counts.update > 0,
-      counts,
-      rows: allRows
-    };
+      for (let i = 0; i < chunks.length; i++) {
+        if (chunks.length > 1) {
+          els.btnGeneratePreview.textContent = `Previewing ${allRows.length}/${state.totalRows}…`;
+        }
+        const res = await api('/api/studio/preview-chunk', {
+          method: 'POST',
+          body: JSON.stringify({
+            collectionId: state.collectionId,
+            locale: state.locale,
+            headers: state.headers,
+            rows: chunks[i],
+            mapping: state.mapping,
+            ignoreMissingOptionalRefs,
+            autoGenerateSlug,
+            transforms: state.transforms || {},
+            rowFilter,
+            duplicateSlugs
+          })
+        });
+        const c = res.chunk;
+        schemaHash = c.schemaHash;
+        collectionName = c.collectionName;
+        counts.create += c.counts.create;
+        counts.update += c.counts.update;
+        counts.unchanged += c.counts.unchanged;
+        counts.conflict += c.counts.conflict;
+        counts.filtered += c.counts.filtered || 0;
+        counts.total += c.counts.total;
+        allRows.push(...c.rows);
+      }
+
+      state.plan = {
+        planId: `chunked_${Date.now()}`,
+        chunkedMode: true,
+        collectionId: state.collectionId,
+        collectionName,
+        locale: state.locale,
+        schemaHash,
+        canImport: counts.conflict === 0 && counts.create + counts.update > 0,
+        counts,
+        rows: allRows
+      };
+    }
     state.filter = 'All';
     state.searchQuery = '';
     state.excludedRows = new Set();
@@ -2220,6 +2241,7 @@ els.formEditRow?.addEventListener('submit', async (e) => {
 
     const updatedByNum = new Map((res.chunk.rows || []).map((r) => [r.rowNumber, r]));
     state.plan.rows = (state.plan.rows || []).map((r) => updatedByNum.get(r.rowNumber) || r);
+    state.plan.chunkedMode = true;
 
     const nextCounts = { create: 0, update: 0, unchanged: 0, conflict: 0, total: state.plan.rows.length };
     for (const r of state.plan.rows) {
