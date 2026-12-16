@@ -46,6 +46,19 @@ function stripBrokenRemoteImageFields(fieldData = {}, errorMessage = '') {
     } else if (typeof v === 'string' && /^https?:\/\//i.test(v) && msg.includes(v)) {
       delete next[k];
       removed = true;
+    } else if (typeof v === 'string' && msg.includes('http') && /<img\b/i.test(v)) {
+      const urls = [...new Set(msg.match(/https?:\/\/[^\s"'<>]+/g) || [])];
+      let html = v;
+      for (const u of urls) {
+        if (html.includes(u)) {
+          const escaped = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          html = html.replace(new RegExp(`<img\\b[^>]*src=["']${escaped}["'][^>]*>`, 'gi'), '');
+        }
+      }
+      if (html !== v) {
+        next[k] = html;
+        removed = true;
+      }
     }
   }
   return removed ? next : null;
