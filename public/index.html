@@ -5,27 +5,44 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CMS Content Import Studio — Webflow</title>
   <link rel="icon" type="image/png" href="./favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <a class="skip-link" href="#studio-main">Skip to main content</a>
 
+  <!-- OBSIDIAN TOP UTILITY BAR -->
   <header class="topbar">
     <div class="topbar-inner">
-      <h1 class="brand-title">CMS Content Import Studio</h1>
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <rect x="3" y="4" width="14" height="16" rx="2.5" stroke="currentColor" stroke-width="2" />
+            <path d="M3 9.5H17M8.5 9.5V20" stroke="currentColor" stroke-width="2" />
+            <path d="M14 14L20.5 7.5M20.5 7.5H16M20.5 7.5V12" stroke="#93C5FD" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">CMS Content Import Studio</h1>
+          <span class="brand-pill">Staged Drafts</span>
+        </div>
+      </div>
+
       <div class="topbar-meta">
-        <select id="select-site" class="input input-compact" aria-label="Active Webflow site" hidden></select>
+        <select id="select-site" class="input input-compact input-dark" aria-label="Active Webflow site" hidden></select>
         <span id="mode-badge" class="meta-text">Loading…</span>
-        <button id="btn-history" type="button" class="btn btn-ghost btn-sm" hidden>History</button>
+        <button id="btn-history" type="button" class="btn btn-dark-ghost btn-sm" hidden>History</button>
         <details id="connect-menu" class="account-menu">
-          <summary class="btn btn-secondary btn-sm">Connect Webflow ▾</summary>
+          <summary class="btn btn-dark-primary btn-sm">Connect Webflow ▾</summary>
           <div class="account-menu-list" role="menu">
             <button id="btn-connect-webflow" type="button" class="menu-item" role="menuitem">Connect via OAuth</button>
             <button id="btn-connect-token-menu" type="button" class="menu-item" role="menuitem">Use API Token</button>
           </div>
         </details>
         <details id="account-menu" class="account-menu" hidden>
-          <summary class="btn btn-secondary btn-sm">Account ▾</summary>
+          <summary class="btn btn-dark-ghost btn-sm">Account ▾</summary>
           <div class="account-menu-list" role="menu">
             <button id="btn-switch-oauth" type="button" class="menu-item" role="menuitem">Switch via OAuth</button>
             <button id="btn-use-token" type="button" class="menu-item" role="menuitem">Use API Token</button>
@@ -37,19 +54,67 @@
     </div>
   </header>
 
-  <main id="studio-main" class="container">
-    <div id="aria-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
-
-    <!-- Main Studio Card -->
-    <div class="studio-shell">
+  <!-- 2-ZONE FULL-VIEWPORT WORKSPACE -->
+  <div class="app-shell">
+    <!-- LEFT WORKFLOW RAIL -->
+    <aside class="studio-rail" aria-label="Workflow navigation and safety status">
       <nav aria-label="Import workflow steps" class="stepper">
+        <p class="rail-eyebrow">Workflow</p>
         <ol class="stepper-list">
-          <li class="step-item" data-step="upload">Upload</li>
-          <li class="step-item" data-step="map">Map fields</li>
-          <li class="step-item" data-step="preview">Preview</li>
-          <li class="step-item" data-step="results">Import</li>
+          <li class="step-item" data-step="upload">
+            <span class="step-num">01</span>
+            <span class="step-copy">
+              <span class="step-label">Upload</span>
+              <span class="step-sub">CSV file or Google Sheet</span>
+            </span>
+          </li>
+          <li class="step-item" data-step="map">
+            <span class="step-num">02</span>
+            <span class="step-copy">
+              <span class="step-label">Map fields</span>
+              <span class="step-sub">Schema, transforms &amp; filters</span>
+            </span>
+          </li>
+          <li class="step-item" data-step="preview">
+            <span class="step-num">03</span>
+            <span class="step-copy">
+              <span class="step-label">Preview</span>
+              <span class="step-sub">Diffs &amp; conflict resolution</span>
+            </span>
+          </li>
+          <li class="step-item" data-step="results">
+            <span class="step-num">04</span>
+            <span class="step-copy">
+              <span class="step-label">Import</span>
+              <span class="step-sub">Staged bulk execution</span>
+            </span>
+          </li>
         </ol>
       </nav>
+
+      <div class="rail-footer">
+        <div class="rail-safety-card">
+          <p class="rail-safety-title">Safety Guardrails Active</p>
+          <ul class="rail-safety-list">
+            <li>Writes staged drafts only</li>
+            <li>Pre-write CMS drift check</li>
+            <li>Up to 25 MB / 10,000 rows</li>
+            <li>100-item Webflow Bulk API</li>
+          </ul>
+        </div>
+        <div class="rail-links">
+          <a href="/help">Help</a>
+          <span>·</span>
+          <a href="/privacy">Privacy</a>
+          <span>·</span>
+          <a href="/terms">Terms</a>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN WORKSPACE CANVAS -->
+    <main id="studio-main" class="workspace-canvas">
+      <div id="aria-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
       <!-- Global Alert Banner -->
       <div id="global-alert" class="alert" role="alert" hidden>
@@ -60,17 +125,27 @@
         <button id="global-alert-action" type="button" class="btn btn-sm btn-secondary" hidden></button>
       </div>
 
-      <!-- DISCONNECTED STATE (shown before Webflow authentication) -->
-      <section id="panel-disconnected" aria-labelledby="heading-disconnected" hidden>
-        <div class="section-head">
+      <!-- DISCONNECTED STATE -->
+      <section id="panel-disconnected" class="workspace-panel" aria-labelledby="heading-disconnected" hidden>
+        <div class="panel-head">
+          <span class="eyebrow-tag">Authentication Required</span>
           <h2 id="heading-disconnected" class="page-title">Connect your Webflow account</h2>
-          <p class="muted">Authenticate with Webflow to load your sites and CMS collections.</p>
+          <p class="muted">Authenticate with Webflow to load your sites, locales, and CMS collections.</p>
         </div>
 
         <div class="empty-connect-box">
+          <div class="connect-icon-ring" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2L2 7L12 12L22 7L12 2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+              <path d="M2 17L12 22L22 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M2 12L12 17L22 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
           <p class="dropzone-title">No Webflow account connected</p>
-          <p class="muted text-sm">Connect via Webflow OAuth or a Site API token. Credentials stay in an encrypted HttpOnly session cookie.</p>
-          <div class="dropzone-actions" style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
+          <p class="muted text-sm" style="max-width: 440px; margin: 6px auto 0">
+            Connect via 1-click Webflow OAuth or a Site API token. Credentials remain encrypted inside an HttpOnly server session cookie.
+          </p>
+          <div class="dropzone-actions" style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 20px">
             <button id="btn-connect-cta" type="button" class="btn btn-primary">Connect Webflow</button>
             <button id="btn-use-token-cta" type="button" class="btn btn-secondary">Use API Token</button>
           </div>
@@ -78,52 +153,88 @@
       </section>
 
       <!-- STEP 1: UPLOAD -->
-      <section id="panel-upload" aria-labelledby="heading-upload">
-        <div class="section-head">
-          <h2 id="heading-upload" class="page-title">Upload a CSV</h2>
-          <p class="muted">Choose the target collection and add a UTF-8 CSV.</p>
+      <section id="panel-upload" class="workspace-panel" aria-labelledby="heading-upload">
+        <div class="panel-head">
+          <span class="eyebrow-tag">Step 01 · Source Data</span>
+          <h2 id="heading-upload" class="page-title">Choose destination &amp; upload CSV</h2>
+          <p class="muted">Select your target Webflow CMS collection and load a UTF-8 CSV file or public Google Sheet.</p>
         </div>
 
-        <div class="form-group">
-          <div class="label-row">
-            <label for="select-collection">Target collection</label>
-            <button id="btn-export-collection" type="button" class="btn btn-ghost btn-sm">Download CSV template</button>
-          </div>
-          <select id="select-collection" class="input"></select>
-          <div id="locale-select-wrap" class="locale-select-wrap" hidden>
-            <label for="select-locale" style="margin-top: 10px">Target locale</label>
-            <select id="select-locale" class="input"></select>
-          </div>
-          <p id="locale-helper" class="helper-text">Primary locale</p>
-        </div>
+        <div class="upload-grid">
+          <!-- Left Column: Target Collection + File Dropzone -->
+          <div class="surface-card">
+            <div class="form-group">
+              <div class="label-row">
+                <label for="select-collection">Target collection</label>
+                <button id="btn-export-collection" type="button" class="btn btn-ghost btn-sm">Download CSV template</button>
+              </div>
+              <select id="select-collection" class="input" aria-label="Target collection"></select>
+              <p id="collection-meta" class="helper-text"></p>
+            </div>
 
-        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop your CSV here. Press Enter or Space to browse.">
-          <input id="file-input" type="file" accept=".csv,text/csv" class="sr-only" />
-          <div class="dropzone-body">
-            <p class="dropzone-title">Drop your CSV here</p>
-            <p id="upload-limits-text" class="muted text-sm">UTF-8 CSV · Up to 25 MB and 10,000 records</p>
-            <div class="dropzone-actions">
-              <button id="btn-browse-file" type="button" class="btn btn-secondary btn-sm">Browse CSV file</button>
+            <div id="locale-group" class="form-group" hidden>
+              <div class="label-row">
+                <label for="select-locale">Target locale</label>
+              </div>
+              <select id="select-locale" class="input"></select>
+              <p id="locale-helper" class="helper-text">Primary locale</p>
+            </div>
+
+            <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Drop your CSV here. Press Enter or Space to browse.">
+              <input id="file-input" type="file" accept=".csv,text/csv" class="sr-only" />
+              <div class="dropzone-body">
+                <div class="dropzone-icon" aria-hidden="true">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+                    <path d="M12 16V4M12 4L7.5 8.5M12 4L16.5 8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                    <path d="M4 16V18.5C4 19.6046 4.89543 20.5 6 20.5H18C19.1046 20.5 20 19.6046 20 18.5V16" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                  </svg>
+                </div>
+                <p class="dropzone-title">Drop your CSV file here</p>
+                <p id="upload-limits-text" class="mono-pill">UTF-8 CSV · Up to 25 MB and 10,000 records</p>
+                <div class="dropzone-actions">
+                  <button id="btn-browse-file" type="button" class="btn btn-primary btn-sm">Browse CSV file</button>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div class="form-group" style="margin-top: 16px">
-          <label for="input-csv-url">Or import from Google Sheets / CSV URL</label>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap">
-            <input id="input-csv-url" type="url" class="input" style="flex: 1; min-width: 240px" placeholder="https://docs.google.com/spreadsheets/d/... or https://.../data.csv" />
-            <button id="btn-fetch-csv-url" type="button" class="btn btn-secondary">Fetch CSV</button>
+          <!-- Right Column: Google Sheets / URL Import + Quick Guide -->
+          <div class="upload-aside">
+            <div class="surface-card">
+              <h3 class="section-subtitle">Import from Google Sheets or URL</h3>
+              <p class="muted text-sm" style="margin-bottom: 14px">
+                Paste a Google Sheet link or public HTTPS CSV URL to fetch directly without downloading.
+              </p>
+              <div class="form-group" style="margin-bottom: 10px">
+                <label for="input-csv-url">Sheet or CSV URL</label>
+                <input id="input-csv-url" type="url" class="input" placeholder="https://docs.google.com/spreadsheets/d/..." />
+              </div>
+              <button id="btn-fetch-csv-url" type="button" class="btn btn-secondary" style="width: 100%">Fetch CSV from URL</button>
+              <p class="helper-text" style="margin-top: 8px">
+                Google Sheets must be shared as "Anyone with the link (Viewer)" or published to the web as CSV.
+              </p>
+            </div>
+
+            <div class="surface-card surface-subtle">
+              <h3 class="section-subtitle">What happens next?</h3>
+              <ol class="mini-steps">
+                <li>Your CSV is parsed locally in your browser for instant feedback.</li>
+                <li>Create missing Webflow CMS fields or apply no-code transforms.</li>
+                <li>Review exact <code>before → after</code> diffs and fix conflicts inline.</li>
+                <li>Commit via 100-item bulk batches as safe staged drafts.</li>
+              </ol>
+            </div>
           </div>
-          <p class="helper-text">Google Sheets links must be shared as "Anyone with the link" or published as CSV.</p>
         </div>
       </section>
 
       <!-- STEP 2: MAP FIELDS -->
-      <section id="panel-map" aria-labelledby="heading-map" hidden>
+      <section id="panel-map" class="workspace-panel" aria-labelledby="heading-map" hidden>
         <div class="card-header">
           <div>
-            <h2 id="heading-map" class="page-title">Map fields</h2>
-            <p id="map-file-summary" class="muted"></p>
+            <span class="eyebrow-tag">Step 02 · Schema &amp; Rules</span>
+            <h2 id="heading-map" class="page-title">Map fields &amp; transforms</h2>
+            <p id="map-file-summary" class="muted mono-sub"></p>
           </div>
           <button id="btn-change-file" type="button" class="btn btn-secondary btn-sm">Replace CSV</button>
         </div>
@@ -139,7 +250,7 @@
             <div id="suggested-fields-wrap" class="suggested-fields-box" hidden>
               <div class="suggested-fields-head">
                 <span class="suggested-fields-title">Suggested fields from unmapped CSV columns</span>
-                <span id="suggested-fields-count" class="muted text-sm"></span>
+                <span id="suggested-fields-count" class="mono-pill"></span>
               </div>
               <div class="suggested-batch-bar">
                 <label class="checkbox-row">
@@ -154,7 +265,7 @@
             </div>
           </div>
 
-          <div>
+          <div class="sample-sticky">
             <h3 class="section-subtitle">CSV sample (first 5 rows)</h3>
             <div class="table-wrap">
               <table id="sample-table" class="data-table compact"></table>
@@ -162,32 +273,34 @@
           </div>
         </div>
 
-        <div class="form-group" style="margin-top: 16px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg)">
-          <label for="filter-col" style="margin-bottom: 6px; display: block">Filter CSV rows before preview (optional)</label>
-          <div class="filter-grid">
-            <select id="filter-col" class="input">
-              <option value="">— All rows (no filter) —</option>
-            </select>
-            <select id="filter-op" class="input">
-              <option value="equals">equals</option>
-              <option value="not_equals">does not equal</option>
-              <option value="contains">contains</option>
-              <option value="not_empty">is not empty</option>
-              <option value="empty">is empty</option>
-            </select>
-            <input id="filter-val" type="text" class="input" placeholder="Value (e.g. Ready, Blog)" />
+        <div class="surface-card surface-subtle" style="margin-top: 20px">
+          <div class="form-group" style="margin-bottom: 12px">
+            <label for="filter-col" style="margin-bottom: 6px; display: block">Filter CSV rows before preview (optional)</label>
+            <div class="filter-grid">
+              <select id="filter-col" class="input">
+                <option value="">— All rows (no filter) —</option>
+              </select>
+              <select id="filter-op" class="input">
+                <option value="equals">equals</option>
+                <option value="not_equals">does not equal</option>
+                <option value="contains">contains</option>
+                <option value="not_empty">is not empty</option>
+                <option value="empty">is empty</option>
+              </select>
+              <input id="filter-val" type="text" class="input" placeholder="Value (e.g. Ready, Blog)" />
+            </div>
           </div>
+
+          <label class="checkbox-row" style="margin-top: 10px">
+            <input id="chk-auto-slug" type="checkbox" />
+            <span>Auto-generate Slug from Name when Slug column is unmapped or blank</span>
+          </label>
+
+          <label class="checkbox-row" style="margin-top: 8px">
+            <input id="chk-ignore-missing-refs" type="checkbox" />
+            <span>Leave missing optional references empty (skip unresolved slugs or names instead of marking Conflict)</span>
+          </label>
         </div>
-
-        <label class="checkbox-row" style="margin-top: 14px">
-          <input id="chk-auto-slug" type="checkbox" />
-          <span>Auto-generate Slug from Name when Slug column is unmapped or blank</span>
-        </label>
-
-        <label class="checkbox-row" style="margin-top: 8px">
-          <input id="chk-ignore-missing-refs" type="checkbox" />
-          <span>Leave missing optional references empty (skip unresolved slugs or names instead of marking Conflict)</span>
-        </label>
 
         <div class="action-bar">
           <button id="btn-generate-preview" type="button" class="btn btn-primary">
@@ -198,52 +311,52 @@
       </section>
 
       <!-- STEP 3: PREVIEW -->
-      <section id="panel-preview" aria-labelledby="heading-preview" hidden>
+      <section id="panel-preview" class="workspace-panel" aria-labelledby="heading-preview" hidden>
         <div class="section-head">
+          <span class="eyebrow-tag">Step 03 · Dry-Run Inspection</span>
           <h2 id="heading-preview" class="page-title">Review import preview</h2>
           <p id="preview-subtitle" class="muted"></p>
         </div>
 
-        <!-- 4 Stat Cards (clickable filters) -->
+        <!-- 4 KPI Stat Cards -->
         <div class="stat-grid" role="group" aria-label="Filter preview rows by classification">
-          <button type="button" class="stat-card" data-filter="Create">
+          <button type="button" class="stat-card stat-create" data-filter="Create">
             <span class="stat-num" id="count-create">0</span>
             <span class="stat-lbl">Create</span>
           </button>
-          <button type="button" class="stat-card" data-filter="Update">
+          <button type="button" class="stat-card stat-update" data-filter="Update">
             <span class="stat-num" id="count-update">0</span>
             <span class="stat-lbl">Update</span>
           </button>
-          <button type="button" class="stat-card" data-filter="Unchanged">
+          <button type="button" class="stat-card stat-unchanged" data-filter="Unchanged">
             <span class="stat-num" id="count-unchanged">0</span>
             <span class="stat-lbl">Unchanged</span>
           </button>
-          <button type="button" class="stat-card" data-filter="Conflict">
+          <button type="button" class="stat-card stat-conflict" data-filter="Conflict">
             <span class="stat-num" id="count-conflict">0</span>
             <span class="stat-lbl">Conflict</span>
           </button>
         </div>
 
-        <!-- File Summary Card -->
-        <div class="file-summary-card">
-          <div>
+        <div class="preview-toolbar">
+          <div class="file-bar-meta">
             <strong id="preview-filename"></strong>
-            <div id="preview-file-meta" class="muted text-sm"></div>
+            <span id="preview-file-meta" class="muted text-sm"></span>
           </div>
-          <div class="preview-tools">
-            <input id="input-preview-search" type="search" class="input input-compact" placeholder="Search title or slug…" aria-label="Search preview rows by title or slug" />
+          <div class="preview-controls">
+            <input id="input-preview-search" type="search" class="input input-compact" placeholder="Search title or slug…" aria-label="Search preview rows" />
             <button id="btn-show-all-filter" type="button" class="btn btn-ghost btn-sm" hidden>Show all</button>
           </div>
         </div>
 
-        <div id="preview-status-banner" class="status-banner" hidden></div>
+        <div id="preview-status-banner" class="status-banner" role="status" hidden></div>
 
-        <label id="skip-conflicts-wrap" class="skip-conflicts-toggle" hidden>
+        <label id="skip-conflicts-wrap" class="checkbox-row" style="margin-bottom: 12px" hidden>
           <input id="chk-skip-conflicts" type="checkbox" />
           <span>Skip conflict rows and import valid rows only</span>
         </label>
 
-        <div id="preview-scroll-box" class="row-list-scroll">
+        <div id="preview-scroll-box" class="scroll-list-box">
           <div id="preview-row-list" class="row-card-list"></div>
           <div id="preview-load-more-wrap" class="load-more-wrap" hidden>
             <span id="preview-showing-count" class="muted text-sm"></span>
@@ -252,20 +365,27 @@
         </div>
 
         <div class="action-bar">
-          <button id="btn-back-to-map" type="button" class="btn btn-secondary">Back to mapping</button>
-          <button id="btn-commit-import" type="button" class="btn btn-primary" disabled>Import drafts</button>
-          <button id="btn-download-conflicts" type="button" class="btn btn-secondary" hidden>Download conflicts CSV</button>
+          <button id="btn-back-to-map" type="button" class="btn btn-secondary">
+            Back to mapping
+          </button>
+          <button id="btn-download-conflicts" type="button" class="btn btn-secondary" hidden>
+            Download conflicts CSV
+          </button>
+          <button id="btn-commit-import" type="button" class="btn btn-primary" disabled>
+            Import drafts
+          </button>
         </div>
       </section>
 
-      <!-- STALE PREVIEW RECOVERY STATE -->
-      <section id="panel-stale" aria-labelledby="heading-stale" hidden>
+      <!-- STEP 3B: STALE PREVIEW -->
+      <section id="panel-stale" class="workspace-panel" aria-labelledby="heading-stale" hidden>
         <div class="section-head">
+          <span class="eyebrow-tag">Preview Expired</span>
           <h2 id="heading-stale" class="page-title">Refresh the preview</h2>
-          <p id="stale-subtitle" class="muted">The collection changed after this preview was generated.</p>
+          <p class="muted">The preview is older than 15 minutes or CMS data changed before import.</p>
         </div>
 
-        <div class="alert">
+        <div class="alert alert-warn" role="alert">
           <div class="alert-content">
             <strong id="stale-alert-title">Preview expired</strong>
             <p id="stale-alert-message">Review the refreshed plan to confirm that the destination values still match your intended changes.</p>
@@ -280,14 +400,15 @@
       </section>
 
       <!-- STEP 4A: IMPORT PROGRESS -->
-      <section id="panel-progress" aria-labelledby="heading-progress" hidden>
+      <section id="panel-progress" class="workspace-panel" aria-labelledby="heading-progress" hidden>
         <div class="section-head">
+          <span class="eyebrow-tag">Step 04 · Executing Bulk Import</span>
           <h2 id="heading-progress" class="page-title">Importing drafts</h2>
-          <p class="muted">Keep this window open to see the result.</p>
+          <p class="muted">Keep this window open while staged items are written to Webflow.</p>
         </div>
 
         <div class="info-banner">
-          <strong>Writing to staged CMS</strong>
+          <strong>Writing to staged CMS via 100-item Bulk API</strong>
           <p id="progress-status-text">The published site continues serving its existing content.</p>
         </div>
 
@@ -297,8 +418,9 @@
       </section>
 
       <!-- STEP 4B: IMPORT RESULTS -->
-      <section id="panel-results" aria-labelledby="heading-results" hidden>
+      <section id="panel-results" class="workspace-panel" aria-labelledby="heading-results" hidden>
         <div class="section-head">
+          <span class="eyebrow-tag">Step 04 · Complete</span>
           <h2 id="heading-results" class="page-title">Import completed</h2>
           <p id="results-meta" class="muted"></p>
         </div>
@@ -308,7 +430,7 @@
           <p id="results-banner-sub"></p>
         </div>
 
-        <div id="results-scroll-box" class="row-list-scroll">
+        <div id="results-scroll-box" class="scroll-list-box">
           <div id="results-row-list" class="row-card-list"></div>
           <div id="results-load-more-wrap" class="load-more-wrap" hidden>
             <span id="results-showing-count" class="muted text-sm"></span>
@@ -333,9 +455,10 @@
       </section>
 
       <!-- IMPORT HISTORY PANEL -->
-      <section id="panel-history" aria-labelledby="heading-history" hidden>
+      <section id="panel-history" class="workspace-panel" aria-labelledby="heading-history" hidden>
         <div class="card-header">
           <div>
+            <span class="eyebrow-tag">Audit Log</span>
             <h2 id="heading-history" class="page-title">Import history</h2>
             <p class="muted">Recent staged draft import jobs and per-row audit outcomes.</p>
           </div>
@@ -343,15 +466,8 @@
         </div>
         <div id="history-list" class="row-card-list"></div>
       </section>
-
-      <footer class="studio-footer">
-        <span>CMS Content Import Studio · Staged drafts only</span>
-        <span class="footer-links">
-          <a href="/help">Help</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
-        </span>
-      </footer>
-    </div>
-  </main>
+    </main>
+  </div>
 
   <!-- Connect / Switch Webflow Account Modal -->
   <div id="modal-connect" class="modal-backdrop" hidden>
@@ -533,7 +649,7 @@
 
   <!-- Inline Conflict Row Editor Modal -->
   <div id="modal-edit-row" class="modal-backdrop" hidden>
-    <div class="modal-card" style="max-width: 520px; max-height: 85vh; overflow-y: auto" role="dialog" aria-modal="true" aria-labelledby="modal-edit-row-title">
+    <div class="modal-card" style="max-width: 540px; max-height: 85vh; overflow-y: auto" role="dialog" aria-modal="true" aria-labelledby="modal-edit-row-title">
       <div class="modal-header">
         <div>
           <h2 id="modal-edit-row-title" class="section-subtitle">Fix row</h2>
