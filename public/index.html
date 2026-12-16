@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,7 +7,10 @@
   <link rel="icon" type="image/png" href="./favicon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    (function(){try{var t=localStorage.getItem('studio_theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+  </script>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -31,6 +34,7 @@
       </div>
 
       <div class="topbar-meta">
+        <button id="btn-theme-toggle" type="button" class="btn btn-dark-ghost btn-sm" aria-label="Toggle light or dark theme" title="Switch Light / Dark theme">☀ / ☾</button>
         <select id="select-site" class="input input-compact input-dark" aria-label="Active Webflow site" hidden></select>
         <span id="mode-badge" class="meta-text">Loading…</span>
         <button id="btn-history" type="button" class="btn btn-dark-ghost btn-sm" hidden>History</button>
@@ -240,35 +244,47 @@
         </div>
 
         <div class="mapping-layout">
-          <div>
-            <h3 class="section-subtitle">Field mapping</h3>
-            <p class="muted text-sm">One source column per CMS field. Required fields must be mapped.</p>
-            <div id="mapping-rows" class="mapping-list"></div>
-            <button id="btn-open-create-field" type="button" class="btn-add-field">
-              + Add new CMS field
-            </button>
-            <div id="suggested-fields-wrap" class="suggested-fields-box" hidden>
-              <div class="suggested-fields-head">
-                <span class="suggested-fields-title">Suggested fields from unmapped CSV columns</span>
-                <span id="suggested-fields-count" class="mono-pill"></span>
+          <div class="mapping-primary-col">
+            <div class="bento-card">
+              <div class="bento-card-head">
+                <div>
+                  <span class="bento-card-title">Field mapping</span>
+                  <span class="bento-card-sub">One source column per CMS field · Required fields must be mapped</span>
+                </div>
+                <button id="btn-open-create-field" type="button" class="btn-add-field">+ New CMS field</button>
               </div>
-              <div class="suggested-batch-bar">
-                <label class="checkbox-row">
-                  <input id="chk-select-all-suggested" type="checkbox" />
-                  <span>Select all</span>
-                </label>
-                <button id="btn-batch-create-fields" type="button" class="btn btn-primary btn-sm" disabled>
-                  Create selected (0)
-                </button>
+              <div id="mapping-rows" class="mapping-list"></div>
+            </div>
+
+            <div id="suggested-fields-wrap" class="bento-card suggested-fields-box" hidden>
+              <div class="bento-card-head">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span class="bento-card-title">Unmapped CSV columns</span>
+                  <span id="suggested-fields-count" class="mono-pill"></span>
+                </div>
+                <div class="suggested-batch-bar">
+                  <label class="checkbox-row">
+                    <input id="chk-select-all-suggested" type="checkbox" />
+                    <span>Select all</span>
+                  </label>
+                  <button id="btn-batch-create-fields" type="button" class="btn btn-primary btn-sm" disabled>
+                    Create selected (0)
+                  </button>
+                </div>
               </div>
               <div id="suggested-fields-list" class="suggested-fields-list"></div>
             </div>
           </div>
 
           <div class="sample-sticky">
-            <h3 class="section-subtitle">CSV sample (first 5 rows)</h3>
-            <div class="table-wrap">
-              <table id="sample-table" class="data-table compact"></table>
+            <div class="bento-card">
+              <div class="bento-card-head">
+                <span class="bento-card-title">CSV sample</span>
+                <span class="mono-pill">First 5 rows</span>
+              </div>
+              <div class="table-wrap">
+                <table id="sample-table" class="data-table compact"></table>
+              </div>
             </div>
           </div>
         </div>

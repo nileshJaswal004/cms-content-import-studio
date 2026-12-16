@@ -234,6 +234,24 @@ async function api(path, options = {}) {
 }
 
 async function init() {
+  const themeBtn = document.getElementById('btn-theme-toggle');
+  if (themeBtn) {
+    const syncThemeBtn = () => {
+      const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+      themeBtn.textContent = cur === 'dark' ? '☀ Light' : '☾ Dark';
+    };
+    syncThemeBtn();
+    themeBtn.addEventListener('click', () => {
+      const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+      const next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      try {
+        localStorage.setItem('studio_theme', next);
+      } catch {}
+      syncThemeBtn();
+    });
+  }
+
   const params = new URLSearchParams(window.location.search);
   const authError = params.get('auth_error');
   if (authError) {
@@ -414,12 +432,18 @@ function renderMappingStep(totalRows = state.totalRows || 0) {
     row.className = 'mapping-row';
 
     const labelDiv = document.createElement('div');
-    labelDiv.innerHTML = `<strong>${escapeHtml(field.displayName)}</strong>${
-      field.isRequired ? ' <span class="badge badge-conflict">Required</span>' : ' <span class="muted text-sm">(Optional)</span>'
-    }<div class="muted text-sm">API slug: <code>${escapeHtml(field.slug)}</code> · ${escapeHtml(field.type)}</div>`;
+    labelDiv.className = 'map-field-meta';
+    labelDiv.innerHTML = `<div class="map-field-title"><strong>${escapeHtml(field.displayName)}</strong>${
+      field.isRequired ? '<span class="req-pill">Required</span>' : ''
+    }</div><div class="map-field-slug">${escapeHtml(field.slug)} · ${escapeHtml(field.type)}</div>`;
+
+    const arrowSpan = document.createElement('span');
+    arrowSpan.className = 'map-arrow';
+    arrowSpan.setAttribute('aria-hidden', 'true');
+    arrowSpan.textContent = '→';
 
     const select = document.createElement('select');
-    select.className = 'input';
+    select.className = 'input map-col-select';
     select.setAttribute('aria-label', `Map CSV column for ${field.displayName}`);
 
     const ignoreOpt = document.createElement('option');
@@ -445,20 +469,18 @@ function renderMappingStep(totalRows = state.totalRows || 0) {
       }
     });
 
-    const colWrap = document.createElement('div');
-    colWrap.className = 'mapping-col-controls';
-    colWrap.appendChild(select);
-
     const rules = state.transforms[field.slug] || [];
     const tfBtn = document.createElement('button');
     tfBtn.type = 'button';
     tfBtn.className = `btn-transform${rules.length > 0 ? ' active' : ''}`;
-    tfBtn.textContent = rules.length > 0 ? `Transforms (${rules.length})` : '+ Transform';
+    tfBtn.title = 'Configure column transforms';
+    tfBtn.textContent = rules.length > 0 ? `ƒx (${rules.length})` : 'ƒx';
     tfBtn.addEventListener('click', () => openTransformsModal(field));
-    colWrap.appendChild(tfBtn);
 
     row.appendChild(labelDiv);
-    row.appendChild(colWrap);
+    row.appendChild(arrowSpan);
+    row.appendChild(select);
+    row.appendChild(tfBtn);
     els.mappingRows.appendChild(row);
   }
 
@@ -466,11 +488,16 @@ function renderMappingStep(totalRows = state.totalRows || 0) {
   const pubRow = document.createElement('div');
   pubRow.className = 'mapping-row';
   const pubLabel = document.createElement('div');
+  pubLabel.className = 'map-field-meta';
   pubLabel.innerHTML =
-    '<strong>Publish State</strong> <span class="muted text-sm">(Optional)</span>' +
-    '<div class="muted text-sm">Allowed: <code>Draft</code>, <code>Staged</code>, <code>Archived</code> · Default: Draft</div>';
+    '<div class="map-field-title"><strong>Publish State</strong></div>' +
+    '<div class="map-field-slug">Draft · Staged · Archived (default: Draft)</div>';
+  const pubArrow = document.createElement('span');
+  pubArrow.className = 'map-arrow';
+  pubArrow.setAttribute('aria-hidden', 'true');
+  pubArrow.textContent = '→';
   const pubSelect = document.createElement('select');
-  pubSelect.className = 'input';
+  pubSelect.className = 'input map-col-select';
   pubSelect.dataset.special = '__publishState';
   pubSelect.setAttribute('aria-label', 'Map CSV column for Publish State');
   const pubDefaultOpt = document.createElement('option');
@@ -489,8 +516,13 @@ function renderMappingStep(totalRows = state.totalRows || 0) {
     validateMappingClient();
     renderSuggestedFields();
   });
+  const pubSpacer = document.createElement('span');
+  pubSpacer.className = 'fx-spacer';
+  pubSpacer.setAttribute('aria-hidden', 'true');
   pubRow.appendChild(pubLabel);
+  pubRow.appendChild(pubArrow);
   pubRow.appendChild(pubSelect);
+  pubRow.appendChild(pubSpacer);
   els.mappingRows.appendChild(pubRow);
 
   if (els.filterCol) {
