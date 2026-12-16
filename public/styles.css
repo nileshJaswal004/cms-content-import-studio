@@ -1424,6 +1424,7 @@ textarea.input {
 .load-more-wrap {
   margin-top: 12px;
   text-align: center;
+  overflow-anchor: none;
 }
 
 /* Badges */

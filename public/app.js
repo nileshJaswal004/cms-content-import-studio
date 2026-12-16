@@ -1352,8 +1352,18 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-els.btnPreviewLoadMore.addEventListener('click', appendPreviewPage);
-els.btnResultsLoadMore.addEventListener('click', appendResultsPage);
+els.btnPreviewLoadMore.addEventListener('click', () => {
+  const prevY = window.scrollY;
+  els.btnPreviewLoadMore.blur();
+  appendPreviewPage();
+  window.scrollTo({ top: prevY, behavior: 'instant' });
+});
+els.btnResultsLoadMore.addEventListener('click', () => {
+  const prevY = window.scrollY;
+  els.btnResultsLoadMore.blur();
+  appendResultsPage();
+  window.scrollTo({ top: prevY, behavior: 'instant' });
+});
 
 els.selectSite.addEventListener('change', async () => {
   try {
