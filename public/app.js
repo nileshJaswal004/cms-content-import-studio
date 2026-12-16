@@ -1021,6 +1021,8 @@ async function commitImport() {
           ? batchRows.filter((r) => r.classification !== 'Create')
           : batchRows;
 
+        els.progressStatusText.textContent = `Sending batch ${i + 1} of ${batches.length} (${payloadRows.length} items) to Webflow Bulk API…`;
+
         const res = await api('/api/studio/commit-batch', {
           method: 'POST',
           body: JSON.stringify({
