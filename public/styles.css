@@ -1333,9 +1333,7 @@ textarea.input {
 }
 
 .scroll-list-box {
-  max-height: 460px;
-  overflow-y: auto;
-  padding-right: 4px;
+  width: 100%;
 }
 
 .row-card-list {
@@ -1345,11 +1343,12 @@ textarea.input {
 }
 
 .row-card {
+  width: 100%;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-left: 3px solid var(--border-strong);
   border-radius: var(--radius-md);
-  padding: 11px 14px;
+  padding: 12px 16px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -1369,6 +1368,7 @@ textarea.input {
 .row-card-main {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .row-check-wrap {
@@ -1379,22 +1379,23 @@ textarea.input {
 }
 
 .row-card-title {
+  margin: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--ink-primary);
 }
 
 .row-card-slug {
+  margin: 2px 0 0;
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--ink-muted);
-  margin-top: 2px;
 }
 
 .row-card-detail {
+  margin: 5px 0 0;
   font-size: 12px;
   color: var(--ink-secondary);
-  margin-top: 6px;
 }
 
 .diff-before {
