@@ -470,6 +470,7 @@ export class ImportCoordinator {
           continue;
         }
 
+        let remainingChunk = chunk;
         const canBulk = typeof cmsClient.createStagedItemsBulk === 'function' && chunk.length > 1;
         if (canBulk) {
           try {
@@ -500,14 +501,57 @@ export class ImportCoordinator {
             }
             continue;
           } catch (bulkErr) {
-            if (isCmsPlanLimitError(bulkErr)) {
-              // Fall through to row-by-row for this chunk so any remaining slots succeed before hitting 409
+            if (isCmsPlanLimitError(bulkErr) && chunk.length > 10) {
+              // Sub-chunk into 10-item bulk calls so we only fall back to row-by-row on the final partial slice
+              const tail = [];
+              for (let s = 0; s < chunk.length; s += 10) {
+                const sub = chunk.slice(s, s + 10);
+                if (limitReached || tail.length > 0) {
+                  tail.push(...sub);
+                  continue;
+                }
+                if (sub.length > 1) {
+                  try {
+                    const subCreated = await cmsClient.createStagedItemsBulk(
+                      collectionId,
+                      locale,
+                      sub.map((r) => ({
+                        fieldData: r.patchFieldData,
+                        isDraft: r.publishState?.isDraft !== false,
+                        isArchived: Boolean(r.publishState?.isArchived)
+                      })),
+                      { isDraft: true }
+                    );
+                    for (let j = 0; j < sub.length; j++) {
+                      const r = sub[j];
+                      const created = subCreated[j];
+                      summary.completed++;
+                      summary.created++;
+                      ledger.push({
+                        operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
+                        rowNumber: r.rowNumber,
+                        slug: r.slug,
+                        action: 'create',
+                        outcome: 'completed',
+                        itemId: created?.id || null,
+                        error: null
+                      });
+                    }
+                    continue;
+                  } catch {
+                    tail.push(...sub);
+                    continue;
+                  }
+                }
+                tail.push(...sub);
+              }
+              remainingChunk = tail;
             }
-            // Fall back to row-by-row for this chunk on partial/validation error
+            // Fall back to row-by-row for remainingChunk
           }
         }
 
-        for (const r of chunk) {
+        for (const r of remainingChunk) {
           const operationId = `op_${crypto.randomBytes(5).toString('hex')}`;
           if (limitReached) {
             summary.skipped++;
