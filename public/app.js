@@ -865,14 +865,22 @@ function renderPreviewRowCard(r) {
   const badgeClass = `badge-${r.classification.toLowerCase()}`;
   const titleText = escapeHtml(r.name || r.slug || `Record ${r.rowNumber}`);
   const catLine = r.categoryDisplay ? `<p class="row-card-detail">Category: ${escapeHtml(r.categoryDisplay.name)}</p>` : '';
+  const formatDiffSnippet = (raw) => {
+    const str = String(raw ?? '');
+    const looksHtml = /<[a-z][\s\S]*>/i.test(str);
+    const plain = looksHtml ? str.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : str.trim();
+    if (plain.length <= 140) return plain || (looksHtml ? '(HTML content)' : '');
+    return `${plain.slice(0, 140)}… (${str.length.toLocaleString()} chars)`;
+  };
+
   const diffsHtml =
     r.changedFields.length > 0 && r.classification === 'Update'
       ? r.changedFields
           .map(
             (d) =>
-              `<p class="row-card-detail">${escapeHtml(d.displayName)}: ${
-                d.before !== null ? `<span class="diff-before">${escapeHtml(d.before)}</span>` : ''
-              }<span class="diff-after">${escapeHtml(d.after)}</span></p>`
+              `<p class="row-card-detail"><strong>${escapeHtml(d.displayName)}:</strong> ${
+                d.before !== null ? `<span class="diff-before">${escapeHtml(formatDiffSnippet(d.before))}</span> → ` : ''
+              }<span class="diff-after">${escapeHtml(formatDiffSnippet(d.after))}</span></p>`
           )
           .join('')
       : '';
