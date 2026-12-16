@@ -582,6 +582,7 @@ export class ImportCoordinator {
             emitProgress();
             continue;
           } catch (bulkErr) {
+            console.warn(`[CMS Import Studio] Bulk create error (${bulkErr.status || 'err'}): ${bulkErr.message}`);
             if (!isCmsPlanLimitError(bulkErr) && chunk.length > 10) {
               // Sub-chunk non-409 bulk errors (e.g. broken image URL on 1 row) into 10-item bulk calls
               const badSlices = [];
