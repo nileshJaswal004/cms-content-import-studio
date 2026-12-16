@@ -506,33 +506,136 @@ export class ImportCoordinator {
               limitReached = true;
               limitMessage =
                 'Maximum Webflow CMS items limit reached on your current site plan. Add CMS Hosting in Webflow to create more items.';
-              for (let j = 0; j < chunk.length; j++) {
-                const r = chunk[j];
-                const operationId = `op_${crypto.randomBytes(5).toString('hex')}`;
-                if (j === 0) {
-                  summary.failed++;
-                  ledger.push({
-                    operationId,
-                    rowNumber: r.rowNumber,
-                    slug: r.slug,
-                    action: 'create',
-                    outcome: 'failed',
-                    itemId: null,
-                    error: limitMessage
-                  });
-                } else {
-                  summary.skipped++;
-                  ledger.push({
-                    operationId,
-                    rowNumber: r.rowNumber,
-                    slug: r.slug,
-                    action: 'create',
-                    outcome: 'skipped',
-                    itemId: null,
-                    error: 'Stopped: Webflow CMS item limit reached on your current plan.'
-                  });
+
+              const binaryFillCreates = async (slice) => {
+                if (slice.length === 0) return { halted: false };
+                if (slice.length === 1) {
+                  const r = slice[0];
+                  const operationId = `op_${crypto.randomBytes(5).toString('hex')}`;
+                  try {
+                    const created = await cmsClient.createStagedItem(collectionId, locale, r.patchFieldData, {
+                      isDraft: r.publishState?.isDraft !== false,
+                      isArchived: Boolean(r.publishState?.isArchived)
+                    });
+                    summary.completed++;
+                    summary.created++;
+                    ledger.push({
+                      operationId,
+                      rowNumber: r.rowNumber,
+                      slug: r.slug,
+                      action: 'create',
+                      outcome: 'completed',
+                      itemId: created?.id || null,
+                      error: null
+                    });
+                    return { halted: false };
+                  } catch (singleErr) {
+                    if (isCmsPlanLimitError(singleErr)) {
+                      summary.failed++;
+                      ledger.push({
+                        operationId,
+                        rowNumber: r.rowNumber,
+                        slug: r.slug,
+                        action: 'create',
+                        outcome: 'failed',
+                        itemId: null,
+                        error: limitMessage
+                      });
+                      return { halted: true };
+                    }
+                    summary.failed++;
+                    ledger.push({
+                      operationId,
+                      rowNumber: r.rowNumber,
+                      slug: r.slug,
+                      action: 'create',
+                      outcome: 'failed',
+                      itemId: null,
+                      error: singleErr.message
+                    });
+                    return { halted: false };
+                  }
                 }
-              }
+
+                const mid = Math.ceil(slice.length / 2);
+                const halves = [slice.slice(0, mid), slice.slice(mid)];
+                for (let hIdx = 0; hIdx < halves.length; hIdx++) {
+                  const half = halves[hIdx];
+                  if (half.length === 0) continue;
+                  try {
+                    const subCreated =
+                      half.length === 1
+                        ? [
+                            await cmsClient.createStagedItem(collectionId, locale, half[0].patchFieldData, {
+                              isDraft: half[0].publishState?.isDraft !== false,
+                              isArchived: Boolean(half[0].publishState?.isArchived)
+                            })
+                          ]
+                        : await cmsClient.createStagedItemsBulk(
+                            collectionId,
+                            locale,
+                            half.map((r) => ({
+                              fieldData: r.patchFieldData,
+                              isDraft: r.publishState?.isDraft !== false,
+                              isArchived: Boolean(r.publishState?.isArchived)
+                            })),
+                            { isDraft: true }
+                          );
+                    for (let j = 0; j < half.length; j++) {
+                      const r = half[j];
+                      const created = subCreated[j];
+                      summary.completed++;
+                      summary.created++;
+                      ledger.push({
+                        operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
+                        rowNumber: r.rowNumber,
+                        slug: r.slug,
+                        action: 'create',
+                        outcome: 'completed',
+                        itemId: created?.id || null,
+                        error: null
+                      });
+                    }
+                  } catch (halfErr) {
+                    if (isCmsPlanLimitError(halfErr)) {
+                      if (half.length === 1) {
+                        summary.failed++;
+                        ledger.push({
+                          operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
+                          rowNumber: half[0].rowNumber,
+                          slug: half[0].slug,
+                          action: 'create',
+                          outcome: 'failed',
+                          itemId: null,
+                          error: limitMessage
+                        });
+                      } else {
+                        await binaryFillCreates(half);
+                      }
+                      // Skip any remaining tail in this slice after hitting limit
+                      const tailStart = hIdx === 0 ? mid : slice.length;
+                      for (let t = tailStart; t < slice.length; t++) {
+                        const r = slice[t];
+                        summary.skipped++;
+                        ledger.push({
+                          operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
+                          rowNumber: r.rowNumber,
+                          slug: r.slug,
+                          action: 'create',
+                          outcome: 'skipped',
+                          itemId: null,
+                          error: 'Stopped: Webflow CMS item limit reached on your current plan.'
+                        });
+                      }
+                      return { halted: true };
+                    }
+                    throw halfErr;
+                  }
+                }
+                return { halted: false };
+              };
+
+              await binaryFillCreates(chunk);
               continue;
             }
             console.warn(`[CMS Import Studio] Bulk create fallback (${bulkErr.status || 'err'}): ${bulkErr.message}`);
