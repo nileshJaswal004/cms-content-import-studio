@@ -635,7 +635,8 @@ export class ImportCoordinator {
               });
             }
             continue;
-          } catch {
+          } catch (bulkUpdateErr) {
+            console.warn(`[CMS Import Studio] Bulk update fallback (${bulkUpdateErr.status || 'err'}): ${bulkUpdateErr.message}`);
             // Fall back to row-by-row for this chunk
           }
         }
