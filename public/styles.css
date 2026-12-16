@@ -1310,6 +1310,12 @@ textarea.input {
   color: var(--info-text);
 }
 
+.info-banner.warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
+}
+
 .alert-content {
   display: flex;
   flex-direction: column;

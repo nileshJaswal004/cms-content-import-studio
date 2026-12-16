@@ -1137,19 +1137,16 @@ function renderResultsStep() {
   const isPartial = unresolvedCount > 0 && job.summary.completed > 0;
 
   if (job.limitReached) {
+    clearAlert();
     els.headingResults.textContent = 'Webflow CMS item limit reached';
-    els.resultsMeta.textContent =
-      job.limitMessage || 'Maximum CMS items allowed on your current Webflow plan reached.';
+    els.resultsMeta.textContent = `${job.summary.completed} of ${job.summary.total} records applied as staged drafts before hitting your Webflow plan limit.`;
     els.resultsBanner.hidden = false;
-    els.resultsBannerTitle.textContent = `Maximum CMS items limit reached (${job.summary.completed} of ${job.summary.total} applied)`;
+    els.resultsBanner.className = 'info-banner warn';
+    els.resultsBannerTitle.textContent = job.limitMessage || 'Maximum Webflow CMS items limit reached on your current site plan.';
     els.resultsBannerSub.textContent =
       'Remaining new items were skipped without sending extra requests. Upgrade to CMS Hosting in Webflow to import the rest.';
-    showAlert(
-      'Maximum CMS items limit reached',
-      job.limitMessage || 'Add CMS Hosting in Webflow to create more items.',
-      'warn'
-    );
   } else {
+    els.resultsBanner.className = 'info-banner';
     els.headingResults.textContent = isPartial ? 'Import partially completed' : 'Import completed';
     els.resultsMeta.textContent = isPartial
       ? 'Review the results before retrying unconfirmed records.'
