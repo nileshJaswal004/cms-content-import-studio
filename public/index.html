@@ -531,6 +531,27 @@
     </div>
   </div>
 
+  <!-- Inline Conflict Row Editor Modal -->
+  <div id="modal-edit-row" class="modal-backdrop" hidden>
+    <div class="modal-card" style="max-width: 520px; max-height: 85vh; overflow-y: auto" role="dialog" aria-modal="true" aria-labelledby="modal-edit-row-title">
+      <div class="modal-header">
+        <div>
+          <h2 id="modal-edit-row-title" class="section-subtitle">Fix row</h2>
+          <p id="edit-row-issues" class="muted text-sm"></p>
+        </div>
+        <button id="btn-close-edit-row" type="button" class="btn btn-ghost btn-sm" aria-label="Close modal">✕</button>
+      </div>
+
+      <form id="form-edit-row">
+        <div id="edit-row-fields"></div>
+        <div id="edit-row-error" class="status-banner error" hidden></div>
+        <div class="action-bar" style="margin-top: 14px; justify-content: flex-end">
+          <button id="btn-save-edit-row" type="submit" class="btn btn-primary btn-sm">Save &amp; Re-check</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script type="module" src="./app.js"></script>
 </body>
 </html>

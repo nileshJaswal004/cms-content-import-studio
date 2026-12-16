@@ -157,7 +157,15 @@ const els = {
   btnFetchCsvUrl: document.getElementById('btn-fetch-csv-url'),
   filterCol: document.getElementById('filter-col'),
   filterOp: document.getElementById('filter-op'),
-  filterVal: document.getElementById('filter-val')
+  filterVal: document.getElementById('filter-val'),
+  modalEditRow: document.getElementById('modal-edit-row'),
+  modalEditRowTitle: document.getElementById('modal-edit-row-title'),
+  editRowIssues: document.getElementById('edit-row-issues'),
+  btnCloseEditRow: document.getElementById('btn-close-edit-row'),
+  formEditRow: document.getElementById('form-edit-row'),
+  editRowFields: document.getElementById('edit-row-fields'),
+  editRowError: document.getElementById('edit-row-error'),
+  btnSaveEditRow: document.getElementById('btn-save-edit-row')
 };
 
 function announce(msg) {
@@ -815,6 +823,11 @@ function renderPreviewRowCard(r) {
     ? `<input type="checkbox" class="row-exclude-cb" data-row="${r.rowNumber}" ${isExcluded ? '' : 'checked'} aria-label="Include row ${r.rowNumber} in import" />`
     : '';
 
+  const editBtnHtml =
+    r.classification === 'Conflict' && state.parsedRows?.some((p) => p.rowNumber === r.rowNumber)
+      ? `<button type="button" class="btn btn-secondary btn-sm btn-edit-conflict" data-row="${r.rowNumber}">Edit &amp; fix</button>`
+      : '';
+
   return `<div class="row-card ${isExcluded ? 'excluded' : ''}">
     <div class="row-card-main row-check-wrap">
       ${checkHtml}
@@ -826,7 +839,10 @@ function renderPreviewRowCard(r) {
         ${issuesHtml}
       </div>
     </div>
-    <span class="badge ${badgeClass}">${escapeHtml(r.classification)}</span>
+    <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0">
+      ${editBtnHtml}
+      <span class="badge ${badgeClass}">${escapeHtml(r.classification)}</span>
+    </div>
   </div>`;
 }
 
@@ -1269,6 +1285,7 @@ document.addEventListener('keydown', (e) => {
     if (!els.modalConnect.hidden) closeConnectModal();
     if (!els.modalCreateField.hidden) closeCreateFieldModal();
     if (els.modalTransforms && !els.modalTransforms.hidden) closeTransformsModal();
+    if (els.modalEditRow && !els.modalEditRow.hidden) closeEditRowModal();
     if (els.accountMenu.open) els.accountMenu.open = false;
     if (els.connectMenu.open) els.connectMenu.open = false;
   }
@@ -2242,3 +2259,170 @@ els.btnCloseHistory.addEventListener('click', () => {
 });
 
 init();
+
+
+let editingRowNumber = null;
+
+function openEditRowModal(rowNumber) {
+  const parsedRow = (state.parsedRows || []).find((r) => r.rowNumber === rowNumber);
+  const planRow = (state.plan?.rows || []).find((r) => r.rowNumber === rowNumber);
+  if (!parsedRow || !planRow) return;
+
+  editingRowNumber = rowNumber;
+  els.modalEditRowTitle.textContent = `Fix row #${rowNumber}`;
+  els.editRowIssues.textContent = (planRow.issues || []).join(' · ');
+  els.editRowError.hidden = true;
+  els.editRowFields.innerHTML = '';
+
+  const seenCols = new Set();
+  const mappedPairs = [];
+  for (const field of state.schema?.fields || []) {
+    const col = (state.mapping?.[field.slug] || '').trim();
+    if (col && !seenCols.has(col)) {
+      seenCols.add(col);
+      mappedPairs.push({ label: `${field.displayName} (${col})`, col });
+    }
+  }
+  const pubCol = (state.mapping?.__publishState || '').trim();
+  if (pubCol && !seenCols.has(pubCol)) {
+    seenCols.add(pubCol);
+    mappedPairs.push({ label: `Publish State (${pubCol})`, col: pubCol });
+  }
+
+  for (const { label, col } of mappedPairs) {
+    const group = document.createElement('div');
+    group.className = 'form-group';
+    const lbl = document.createElement('label');
+    lbl.textContent = label;
+    const val = String(parsedRow.values?.[col] ?? '');
+    const input =
+      val.length > 120 || val.includes('\n')
+        ? document.createElement('textarea')
+        : document.createElement('input');
+    input.className = 'input';
+    if (input.tagName === 'TEXTAREA') input.rows = 4;
+    else input.type = 'text';
+    input.value = val;
+    input.dataset.col = col;
+    group.appendChild(lbl);
+    group.appendChild(input);
+    els.editRowFields.appendChild(group);
+  }
+
+  els.modalEditRow.hidden = false;
+  els.editRowFields.querySelector('input, textarea')?.focus();
+}
+
+function closeEditRowModal() {
+  els.modalEditRow.hidden = true;
+  els.editRowError.hidden = true;
+  editingRowNumber = null;
+}
+
+els.previewRowList?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.btn-edit-conflict');
+  if (!btn) return;
+  const rowNum = Number(btn.dataset.row);
+  if (Number.isFinite(rowNum)) openEditRowModal(rowNum);
+});
+
+els.btnCloseEditRow?.addEventListener('click', closeEditRowModal);
+els.modalEditRow?.addEventListener('click', (e) => {
+  if (e.target === els.modalEditRow) closeEditRowModal();
+});
+
+els.formEditRow?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (editingRowNumber === null) return;
+  const parsedRow = (state.parsedRows || []).find((r) => r.rowNumber === editingRowNumber);
+  if (!parsedRow) return;
+
+  const prevPlanRow = (state.plan?.rows || []).find((r) => r.rowNumber === editingRowNumber);
+  const oldSlug = prevPlanRow?.slug || '';
+
+  els.editRowFields.querySelectorAll('[data-col]').forEach((el) => {
+    parsedRow.values[el.dataset.col] = el.value;
+  });
+
+  els.editRowError.hidden = true;
+  els.btnSaveEditRow.disabled = true;
+  els.btnSaveEditRow.textContent = 'Checking…';
+
+  try {
+    const autoGenerateSlug = Boolean(els.chkAutoSlug?.checked);
+    const ignoreMissingOptionalRefs = Boolean(els.chkIgnoreMissingRefs?.checked);
+    const rowFilter = els.filterCol?.value
+      ? { column: els.filterCol.value, operator: els.filterOp?.value || 'equals', value: els.filterVal?.value || '' }
+      : null;
+
+    const slugCol = state.mapping?.slug || '';
+    const nameCol = state.mapping?.name || '';
+    const slugCounts = {};
+    for (const r of state.parsedRows || []) {
+      let s = slugCol ? String(r.values?.[slugCol] ?? '').trim().toLowerCase() : '';
+      if (!s && autoGenerateSlug && nameCol) {
+        s = String(r.values?.[nameCol] ?? '')
+          .normalize('NFKD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '');
+      }
+      if (s) slugCounts[s] = (slugCounts[s] || 0) + 1;
+    }
+    const duplicateSlugs = {};
+    for (const [s, c] of Object.entries(slugCounts)) {
+      if (c > 1) duplicateSlugs[s] = c;
+    }
+
+    const rowsToRecheck = [parsedRow];
+    if (oldSlug) {
+      for (const r of state.plan?.rows || []) {
+        if (r.rowNumber !== editingRowNumber && r.slug === oldSlug) {
+          const pr = (state.parsedRows || []).find((p) => p.rowNumber === r.rowNumber);
+          if (pr) rowsToRecheck.push(pr);
+        }
+      }
+    }
+
+    const res = await api('/api/studio/preview-chunk', {
+      method: 'POST',
+      body: JSON.stringify({
+        collectionId: state.collectionId,
+        locale: state.locale,
+        headers: state.headers,
+        rows: rowsToRecheck,
+        mapping: state.mapping,
+        ignoreMissingOptionalRefs,
+        autoGenerateSlug,
+        transforms: state.transforms || {},
+        rowFilter,
+        duplicateSlugs
+      })
+    });
+
+    const updatedByNum = new Map((res.chunk.rows || []).map((r) => [r.rowNumber, r]));
+    state.plan.rows = (state.plan.rows || []).map((r) => updatedByNum.get(r.rowNumber) || r);
+
+    const nextCounts = { create: 0, update: 0, unchanged: 0, conflict: 0, total: state.plan.rows.length };
+    for (const r of state.plan.rows) {
+      if (r.classification === 'Create') nextCounts.create++;
+      else if (r.classification === 'Update') nextCounts.update++;
+      else if (r.classification === 'Unchanged') nextCounts.unchanged++;
+      else if (r.classification === 'Conflict') nextCounts.conflict++;
+    }
+    state.plan.counts = nextCounts;
+    state.plan.canImport = nextCounts.conflict === 0 && nextCounts.create + nextCounts.update > 0;
+
+    const updatedTarget = updatedByNum.get(editingRowNumber);
+    closeEditRowModal();
+    renderPreviewStep();
+    announce(`Row ${editingRowNumber} updated: ${updatedTarget?.classification || 're-checked'}.`);
+  } catch (err) {
+    els.editRowError.textContent = err.message;
+    els.editRowError.hidden = false;
+  } finally {
+    els.btnSaveEditRow.disabled = false;
+    els.btnSaveEditRow.textContent = 'Save & Re-check';
+  }
+});
