@@ -7,12 +7,13 @@ import { computeSchemaHash } from './planner.js';
  * Per-collection + locale serialization lock & durable job ledger.
  */
 function isCmsPlanLimitError(err) {
-  if (!err || err.status !== 409) return false;
+  if (!err || ![400, 403, 409].includes(err.status)) return false;
   const msg = String(err.message || '').toLowerCase();
   return (
     msg.includes('cms database allowed on your current plan') ||
     msg.includes('add cms hosting') ||
     msg.includes('maximum number of items') ||
+    msg.includes('cms item limit') ||
     msg.includes('item limit')
   );
 }
@@ -534,6 +535,7 @@ export class ImportCoordinator {
               }
               continue;
             }
+            console.warn(`[CMS Import Studio] Bulk create fallback (${bulkErr.status || 'err'}): ${bulkErr.message}`);
             // Fall back to row-by-row only for non-plan-limit (e.g. per-row validation) errors
           }
         }

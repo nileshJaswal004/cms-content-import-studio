@@ -1035,27 +1035,21 @@ async function commitImport() {
           ? batchRows.filter((r) => r.classification !== 'Create')
           : batchRows;
 
-        const batchStartPct = Math.max(5, Math.round((processedEligible / Math.max(1, eligible.length)) * 100));
-        const batchEndPct = Math.max(
-          batchStartPct + 3,
-          Math.round(((processedEligible + batchRows.length) / Math.max(1, eligible.length)) * 100) - 2
-        );
-        let tricklePct = batchStartPct;
+        const batchRealPct = Math.max(5, Math.round((processedEligible / Math.max(1, eligible.length)) * 100));
         const batchStartedAt = Date.now();
-        setProgressVisual(tricklePct, `${processedEligible} of ${eligible.length} records · Batch ${i + 1}/${batches.length}`);
+        setProgressVisual(
+          batchRealPct,
+          `${processedEligible} of ${eligible.length} completed · Writing batch ${i + 1} of ${batches.length} (${payloadRows.length} items)…`
+        );
 
         const trickleTimer = setInterval(() => {
           const elapsedSec = Math.floor((Date.now() - batchStartedAt) / 1000);
-          if (tricklePct < batchEndPct) {
-            tricklePct = Math.min(batchEndPct, tricklePct + 1);
-          }
-          const approxDone = Math.min(
-            processedEligible + batchRows.length,
-            Math.round((tricklePct / 100) * eligible.length)
+          const timeSuffix = elapsedSec >= 1 ? ` (${elapsedSec}s)` : '';
+          setProgressVisual(
+            batchRealPct,
+            `${processedEligible} of ${eligible.length} completed · Writing batch ${i + 1} of ${batches.length} (${payloadRows.length} items)…${timeSuffix}`
           );
-          const timeSuffix = elapsedSec >= 2 ? ` (${elapsedSec}s)` : '';
-          setProgressVisual(tricklePct, `${approxDone} of ${eligible.length} records · Batch ${i + 1}/${batches.length}${timeSuffix}`);
-        }, 500);
+        }, 1000);
 
         let res;
         try {
