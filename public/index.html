@@ -423,13 +423,15 @@
           <p class="muted">Keep this window open while staged items are written to Webflow.</p>
         </div>
 
-        <div class="info-banner">
-          <strong>Writing to staged CMS via 100-item Bulk API</strong>
-          <p id="progress-status-text">The published site continues serving its existing content.</p>
-        </div>
-
-        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar">
-          <div id="progress-fill" class="progress-fill" style="width: 15%"></div>
+        <div class="bento-card" style="padding: 18px 20px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px;">
+            <strong style="font-size:13.5px;">Importing staged drafts</strong>
+            <span id="progress-percent" class="mono-pill">0%</span>
+          </div>
+          <p id="progress-status-text" class="muted" style="margin:0 0 12px;">Starting…</p>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar" style="margin:0;">
+            <div id="progress-fill" class="progress-fill" style="width: 5%"></div>
+          </div>
         </div>
       </section>
 

@@ -953,9 +953,15 @@ async function commitImport() {
   els.btnCommitImport.disabled = true;
 
   const totalToProcess = state.plan.counts.total;
-  els.progressStatusText.textContent = `Starting staged import (${totalToProcess} records). The published site continues serving its existing content.`;
-  els.progressFill.style.width = '10%';
-  els.progressBar.setAttribute('aria-valuenow', '10');
+  const setProgressVisual = (pct, text) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    els.progressFill.style.width = `${clamped}%`;
+    els.progressBar.setAttribute('aria-valuenow', String(clamped));
+    const pctEl = document.getElementById('progress-percent');
+    if (pctEl) pctEl.textContent = `${clamped}%`;
+    if (text) els.progressStatusText.textContent = text;
+  };
+  setProgressVisual(5, `0 of ${totalToProcess} records`);
   setStep('progress');
   announce(`Importing ${totalToProcess} records.`);
 
@@ -987,7 +993,7 @@ async function commitImport() {
         }
       }
 
-      const batches = chunkRowsBySize(eligible, 100, 1.5 * 1024 * 1024);
+      const batches = chunkRowsBySize(eligible, 25, 1.0 * 1024 * 1024);
       const summary = {
         total: state.plan.counts.total,
         completed: 0,
@@ -1029,24 +1035,24 @@ async function commitImport() {
           ? batchRows.filter((r) => r.classification !== 'Create')
           : batchRows;
 
-        const batchStartPct = Math.max(10, Math.round((processedEligible / Math.max(1, eligible.length)) * 100));
+        const batchStartPct = Math.max(5, Math.round((processedEligible / Math.max(1, eligible.length)) * 100));
         const batchEndPct = Math.max(
-          batchStartPct + 2,
+          batchStartPct + 3,
           Math.round(((processedEligible + batchRows.length) / Math.max(1, eligible.length)) * 100) - 2
         );
         let tricklePct = batchStartPct;
-        const batchStartedAt = Date.now();
-        els.progressStatusText.textContent = `Sending batch ${i + 1} of ${batches.length} (${payloadRows.length} items) to Webflow Bulk API…`;
+        setProgressVisual(tricklePct, `${processedEligible} of ${eligible.length} records`);
 
         const trickleTimer = setInterval(() => {
-          const elapsedSec = Math.floor((Date.now() - batchStartedAt) / 1000);
           if (tricklePct < batchEndPct) {
             tricklePct = Math.min(batchEndPct, tricklePct + 1);
-            els.progressFill.style.width = `${tricklePct}%`;
-            els.progressBar.setAttribute('aria-valuenow', String(tricklePct));
+            const approxDone = Math.min(
+              processedEligible + batchRows.length,
+              Math.round((tricklePct / 100) * eligible.length)
+            );
+            setProgressVisual(tricklePct, `${approxDone} of ${eligible.length} records`);
           }
-          els.progressStatusText.textContent = `Sending batch ${i + 1} of ${batches.length} (${payloadRows.length} items) to Webflow Bulk API… (${elapsedSec}s)`;
-        }, 800);
+        }, 400);
 
         let res;
         try {
@@ -1076,10 +1082,8 @@ async function commitImport() {
           limitMessage = b.limitMessage;
         }
         processedEligible += batchRows.length;
-        const pct = Math.max(10, Math.round((processedEligible / Math.max(1, eligible.length)) * 100));
-        els.progressFill.style.width = `${pct}%`;
-        els.progressBar.setAttribute('aria-valuenow', String(pct));
-        els.progressStatusText.textContent = `Processed ${processedEligible} of ${eligible.length} records (${summary.created} created, ${summary.updated} updated, ${summary.failed} failed).`;
+        const pct = Math.max(5, Math.round((processedEligible / Math.max(1, eligible.length)) * 100));
+        setProgressVisual(pct, `${processedEligible} of ${eligible.length} records`);
       }
 
       allLedger.sort((a, b) => a.rowNumber - b.rowNumber);
@@ -1113,17 +1117,14 @@ async function commitImport() {
 
       es.addEventListener('progress', (ev) => {
         const p = JSON.parse(ev.data);
-        const pct = p.total > 0 ? Math.max(10, Math.round((p.processed / p.total) * 100)) : 50;
-        els.progressFill.style.width = `${pct}%`;
-        els.progressBar.setAttribute('aria-valuenow', String(pct));
-        els.progressStatusText.textContent = `${p.processed} of ${p.total} records processed (${p.lastSlug}). The published site continues serving its existing content.`;
+        const pct = p.total > 0 ? Math.max(5, Math.round((p.processed / p.total) * 100)) : 50;
+        setProgressVisual(pct, `${p.processed} of ${p.total} records`);
       });
 
       es.addEventListener('done', (ev) => {
         es.close();
         const data = JSON.parse(ev.data);
-        els.progressFill.style.width = '100%';
-        els.progressBar.setAttribute('aria-valuenow', '100');
+        setProgressVisual(100, `${data.job.summary.total} of ${data.job.summary.total} records`);
         state.job = data.job;
         renderResultsStep();
         setStep('results');
