@@ -392,6 +392,7 @@ async function handleCsvInput(filename, csvText) {
       suggestedMapping,
       schema?.fields
     );
+    state.transforms = loadSavedTransforms(state.config?.siteId, state.collectionId, schema?.fields);
 
     renderMappingStep(parsedTotalRows);
     setStep('map');
@@ -598,6 +599,32 @@ function saveMapping(siteId, collectionId, mapping) {
   }
 }
 
+function loadSavedTransforms(siteId, collectionId, schemaFields = []) {
+  try {
+    const raw = localStorage.getItem(`wf_transforms:${siteId || 'default'}:${collectionId}`);
+    if (!raw) return {};
+    const saved = JSON.parse(raw);
+    const validSlugs = new Set((schemaFields || []).map((f) => f.slug));
+    const filtered = {};
+    for (const [slug, rules] of Object.entries(saved || {})) {
+      if ((validSlugs.size === 0 || validSlugs.has(slug)) && Array.isArray(rules) && rules.length > 0) {
+        filtered[slug] = rules;
+      }
+    }
+    return filtered;
+  } catch {
+    return {};
+  }
+}
+
+function saveTransforms(siteId, collectionId, transforms) {
+  try {
+    localStorage.setItem(`wf_transforms:${siteId || 'default'}:${collectionId}`, JSON.stringify(transforms || {}));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 async function generatePreview() {
   clearAlert();
   els.btnGeneratePreview.disabled = true;
@@ -659,7 +686,7 @@ async function generatePreview() {
 
     const chunks = chunkRowsBySize(state.parsedRows || [], 250, 1.5 * 1024 * 1024);
     const allRows = [];
-    const counts = { create: 0, update: 0, unchanged: 0, conflict: 0, total: 0 };
+    const counts = { create: 0, update: 0, unchanged: 0, conflict: 0, filtered: 0, total: 0 };
     let schemaHash = null;
     let collectionName = '';
 
@@ -689,6 +716,7 @@ async function generatePreview() {
       counts.update += c.counts.update;
       counts.unchanged += c.counts.unchanged;
       counts.conflict += c.counts.conflict;
+      counts.filtered += c.counts.filtered || 0;
       counts.total += c.counts.total;
       allRows.push(...c.rows);
     }
@@ -727,12 +755,15 @@ function renderPreviewStep() {
   const plan = state.plan;
   const actionable = plan.counts.create + plan.counts.update;
 
+  const filteredNote = plan.counts.filtered > 0 ? ` (${plan.counts.filtered} row(s) filtered out)` : '';
   els.previewSubtitle.textContent =
-    plan.counts.conflict > 0
-      ? `${plan.counts.conflict} record(s) have conflicts that must be resolved before importing.`
+    plan.counts.total === 0 && plan.counts.filtered > 0
+      ? `No rows matched your filter rule${filteredNote}.`
+      : plan.counts.conflict > 0
+      ? `${plan.counts.conflict} record(s) have conflicts that must be resolved before importing${filteredNote}.`
       : actionable > 0
-      ? `${actionable} record(s) are ready to import.`
-      : 'All records match the current staged CMS items.';
+      ? `${actionable} record(s) are ready to import${filteredNote}.`
+      : `All records match the current staged CMS items${filteredNote}.`;
 
   document.getElementById('count-create').textContent = plan.counts.create;
   document.getElementById('count-update').textContent = plan.counts.update;
@@ -1211,17 +1242,15 @@ els.btnCommitImport.addEventListener('click', commitImport);
 els.btnRegeneratePreview.addEventListener('click', generatePreview);
 
 els.btnReviewRemaining.addEventListener('click', async () => {
-  if (!state.job || !state.csvText) return;
+  if (!state.job || !state.parsedRows?.length) return;
   const unresolvedRowNums = new Set(
     state.job.ledger
       .filter((e) => e.outcome === 'failed' || e.outcome === 'uncertain' || (e.outcome === 'skipped' && e.action !== 'skip'))
       .map((e) => e.rowNumber)
   );
   if (unresolvedRowNums.size === 0) return;
-  const lines = state.csvText.trim().split(/\r?\n/);
-  const headerLine = lines[0];
-  const filteredLines = [headerLine, ...Array.from(unresolvedRowNums).map((n) => lines[n]).filter(Boolean)];
-  state.csvText = filteredLines.join('\n');
+  state.parsedRows = state.parsedRows.filter((r) => unresolvedRowNums.has(r.rowNumber));
+  state.totalRows = state.parsedRows.length;
   await generatePreview();
 });
 
@@ -1300,102 +1329,7 @@ els.selectSite.addEventListener('change', async () => {
       method: 'POST',
       body: JSON.stringify({ siteId: els.selectSite.value })
     });
-    await function downloadCsvFile(filename, headers, rows) {
-  const esc = (v) => {
-    const s = v === null || v === undefined ? '' : String(v);
-    return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-  };
-  const lines = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))];
-  const blob = new Blob([`\uFEFF${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
-els.btnExportCollection.addEventListener('click', () => {
-  const colId = els.selectCollection.value;
-  if (!colId) return;
-  window.location.href = `/api/studio/collections/${encodeURIComponent(colId)}/export`;
-});
-
-els.btnDownloadConflicts.addEventListener('click', () => {
-  if (!state.plan) return;
-  const conflicts = state.plan.rows.filter((r) => r.classification === 'Conflict');
-  downloadCsvFile(
-    'import-conflicts.csv',
-    ['Row', 'Name', 'Slug', 'Issues'],
-    conflicts.map((r) => [r.rowNumber, r.name || '', r.slug || '', r.issues.join(' | ')])
-  );
-});
-
-els.btnDownloadAudit.addEventListener('click', () => {
-  if (!state.job) return;
-  downloadCsvFile(
-    `${state.job.jobId}-audit.csv`,
-    ['Row', 'Operation ID', 'Slug', 'Action', 'Outcome', 'Item ID', 'Details'],
-    state.job.ledger.map((e) => [e.rowNumber, e.operationId, e.slug, e.action, e.outcome, e.itemId || '', e.error || 'OK'])
-  );
-});
-
-els.btnHistory.addEventListener('click', async () => {
-  try {
-    const data = await api('/api/studio/jobs');
-    const jobs = data.jobs || [];
-    if (jobs.length === 0) {
-      els.historyList.innerHTML = '<div class="row-card"><div class="row-card-main"><p class="row-card-title">No import jobs yet</p><p class="row-card-detail">Completed staged draft imports in this session will appear here.</p></div></div>';
-    } else {
-      els.historyList.innerHTML = jobs
-        .map((j) => {
-          const ledgerHtml = (j.ledger || [])
-            .slice(0, 50)
-            .map(
-              (e) => `<div class="history-ledger-row"><span>Row ${e.rowNumber} · <code>${escapeHtml(e.slug)}</code></span><span>${escapeHtml(e.action)} (${escapeHtml(e.outcome)})</span></div>`
-            )
-            .join('');
-          return `<div class="row-card history-card" data-job-id="${escapeHtml(j.jobId)}" tabindex="0" role="button" aria-expanded="false">
-            <div class="row-card-main">
-              <p class="row-card-title">${escapeHtml(j.collectionName)} (${escapeHtml(j.jobId)})</p>
-              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()} · Click to view rows</p>
-              <p class="row-card-detail">Created: ${j.summary.created} · Updated: ${j.summary.updated} · Skipped: ${j.summary.skipped} · Failed: ${j.summary.failed + j.summary.uncertain}</p>
-              <div class="history-ledger" hidden>${ledgerHtml}</div>
-            </div>
-            <span class="badge ${j.status === 'completed' ? 'badge-create' : 'badge-conflict'}">${escapeHtml(j.status)}</span>
-          </div>`;
-        })
-        .join('');
-
-      els.historyList.querySelectorAll('.history-card').forEach((card) => {
-        const toggle = () => {
-          const ledger = card.querySelector('.history-ledger');
-          if (!ledger) return;
-          ledger.hidden = !ledger.hidden;
-          card.setAttribute('aria-expanded', String(!ledger.hidden));
-        };
-        card.addEventListener('click', toggle);
-        card.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            toggle();
-          }
-        });
-      });
-    }
-    setStep('history');
-  } catch (err) {
-    showAlert('Could not load history', err.message);
-  }
-});
-
-els.btnCloseHistory.addEventListener('click', () => {
-  setStep(state.job ? 'results' : state.plan ? 'preview' : 'upload');
-});
-
-init();
+    await init();
     announce('Switched active Webflow site.');
   } catch (err) {
     showAlert('Site Switch Failed', err.message);
@@ -1405,102 +1339,7 @@ init();
 els.btnDisconnectWebflow.addEventListener('click', async () => {
   try {
     await api('/api/studio/auth/logout', { method: 'POST' });
-    await function downloadCsvFile(filename, headers, rows) {
-  const esc = (v) => {
-    const s = v === null || v === undefined ? '' : String(v);
-    return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-  };
-  const lines = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))];
-  const blob = new Blob([`\uFEFF${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
-els.btnExportCollection.addEventListener('click', () => {
-  const colId = els.selectCollection.value;
-  if (!colId) return;
-  window.location.href = `/api/studio/collections/${encodeURIComponent(colId)}/export`;
-});
-
-els.btnDownloadConflicts.addEventListener('click', () => {
-  if (!state.plan) return;
-  const conflicts = state.plan.rows.filter((r) => r.classification === 'Conflict');
-  downloadCsvFile(
-    'import-conflicts.csv',
-    ['Row', 'Name', 'Slug', 'Issues'],
-    conflicts.map((r) => [r.rowNumber, r.name || '', r.slug || '', r.issues.join(' | ')])
-  );
-});
-
-els.btnDownloadAudit.addEventListener('click', () => {
-  if (!state.job) return;
-  downloadCsvFile(
-    `${state.job.jobId}-audit.csv`,
-    ['Row', 'Operation ID', 'Slug', 'Action', 'Outcome', 'Item ID', 'Details'],
-    state.job.ledger.map((e) => [e.rowNumber, e.operationId, e.slug, e.action, e.outcome, e.itemId || '', e.error || 'OK'])
-  );
-});
-
-els.btnHistory.addEventListener('click', async () => {
-  try {
-    const data = await api('/api/studio/jobs');
-    const jobs = data.jobs || [];
-    if (jobs.length === 0) {
-      els.historyList.innerHTML = '<div class="row-card"><div class="row-card-main"><p class="row-card-title">No import jobs yet</p><p class="row-card-detail">Completed staged draft imports in this session will appear here.</p></div></div>';
-    } else {
-      els.historyList.innerHTML = jobs
-        .map((j) => {
-          const ledgerHtml = (j.ledger || [])
-            .slice(0, 50)
-            .map(
-              (e) => `<div class="history-ledger-row"><span>Row ${e.rowNumber} · <code>${escapeHtml(e.slug)}</code></span><span>${escapeHtml(e.action)} (${escapeHtml(e.outcome)})</span></div>`
-            )
-            .join('');
-          return `<div class="row-card history-card" data-job-id="${escapeHtml(j.jobId)}" tabindex="0" role="button" aria-expanded="false">
-            <div class="row-card-main">
-              <p class="row-card-title">${escapeHtml(j.collectionName)} (${escapeHtml(j.jobId)})</p>
-              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()} · Click to view rows</p>
-              <p class="row-card-detail">Created: ${j.summary.created} · Updated: ${j.summary.updated} · Skipped: ${j.summary.skipped} · Failed: ${j.summary.failed + j.summary.uncertain}</p>
-              <div class="history-ledger" hidden>${ledgerHtml}</div>
-            </div>
-            <span class="badge ${j.status === 'completed' ? 'badge-create' : 'badge-conflict'}">${escapeHtml(j.status)}</span>
-          </div>`;
-        })
-        .join('');
-
-      els.historyList.querySelectorAll('.history-card').forEach((card) => {
-        const toggle = () => {
-          const ledger = card.querySelector('.history-ledger');
-          if (!ledger) return;
-          ledger.hidden = !ledger.hidden;
-          card.setAttribute('aria-expanded', String(!ledger.hidden));
-        };
-        card.addEventListener('click', toggle);
-        card.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            toggle();
-          }
-        });
-      });
-    }
-    setStep('history');
-  } catch (err) {
-    showAlert('Could not load history', err.message);
-  }
-});
-
-els.btnCloseHistory.addEventListener('click', () => {
-  setStep(state.job ? 'results' : state.plan ? 'preview' : 'upload');
-});
-
-init();
+    await init();
     announce('Disconnected Webflow account.');
   } catch (err) {
     showAlert('Disconnect Failed', err.message);
@@ -1870,6 +1709,7 @@ els.modalTransforms?.addEventListener('click', (e) => {
 els.btnClearTransforms?.addEventListener('click', () => {
   if (!activeTransformFieldSlug) return;
   delete state.transforms[activeTransformFieldSlug];
+  saveTransforms(state.config?.siteId, state.collectionId, state.transforms);
   closeTransformsModal();
   renderMappingStep();
 });
@@ -1889,6 +1729,7 @@ els.formTransforms?.addEventListener('submit', (e) => {
   if (rules.length > 0) state.transforms[activeTransformFieldSlug] = rules;
   else delete state.transforms[activeTransformFieldSlug];
 
+  saveTransforms(state.config?.siteId, state.collectionId, state.transforms);
   closeTransformsModal();
   renderMappingStep();
 });
@@ -2039,102 +1880,7 @@ els.formConnectToken.addEventListener('submit', async (e) => {
       body: JSON.stringify({ token: els.inputWebflowToken.value })
     });
     closeConnectModal();
-    await function downloadCsvFile(filename, headers, rows) {
-  const esc = (v) => {
-    const s = v === null || v === undefined ? '' : String(v);
-    return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-  };
-  const lines = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))];
-  const blob = new Blob([`\uFEFF${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
-els.btnExportCollection.addEventListener('click', () => {
-  const colId = els.selectCollection.value;
-  if (!colId) return;
-  window.location.href = `/api/studio/collections/${encodeURIComponent(colId)}/export`;
-});
-
-els.btnDownloadConflicts.addEventListener('click', () => {
-  if (!state.plan) return;
-  const conflicts = state.plan.rows.filter((r) => r.classification === 'Conflict');
-  downloadCsvFile(
-    'import-conflicts.csv',
-    ['Row', 'Name', 'Slug', 'Issues'],
-    conflicts.map((r) => [r.rowNumber, r.name || '', r.slug || '', r.issues.join(' | ')])
-  );
-});
-
-els.btnDownloadAudit.addEventListener('click', () => {
-  if (!state.job) return;
-  downloadCsvFile(
-    `${state.job.jobId}-audit.csv`,
-    ['Row', 'Operation ID', 'Slug', 'Action', 'Outcome', 'Item ID', 'Details'],
-    state.job.ledger.map((e) => [e.rowNumber, e.operationId, e.slug, e.action, e.outcome, e.itemId || '', e.error || 'OK'])
-  );
-});
-
-els.btnHistory.addEventListener('click', async () => {
-  try {
-    const data = await api('/api/studio/jobs');
-    const jobs = data.jobs || [];
-    if (jobs.length === 0) {
-      els.historyList.innerHTML = '<div class="row-card"><div class="row-card-main"><p class="row-card-title">No import jobs yet</p><p class="row-card-detail">Completed staged draft imports in this session will appear here.</p></div></div>';
-    } else {
-      els.historyList.innerHTML = jobs
-        .map((j) => {
-          const ledgerHtml = (j.ledger || [])
-            .slice(0, 50)
-            .map(
-              (e) => `<div class="history-ledger-row"><span>Row ${e.rowNumber} · <code>${escapeHtml(e.slug)}</code></span><span>${escapeHtml(e.action)} (${escapeHtml(e.outcome)})</span></div>`
-            )
-            .join('');
-          return `<div class="row-card history-card" data-job-id="${escapeHtml(j.jobId)}" tabindex="0" role="button" aria-expanded="false">
-            <div class="row-card-main">
-              <p class="row-card-title">${escapeHtml(j.collectionName)} (${escapeHtml(j.jobId)})</p>
-              <p class="row-card-slug">${new Date(j.startedAt).toLocaleString()} · Click to view rows</p>
-              <p class="row-card-detail">Created: ${j.summary.created} · Updated: ${j.summary.updated} · Skipped: ${j.summary.skipped} · Failed: ${j.summary.failed + j.summary.uncertain}</p>
-              <div class="history-ledger" hidden>${ledgerHtml}</div>
-            </div>
-            <span class="badge ${j.status === 'completed' ? 'badge-create' : 'badge-conflict'}">${escapeHtml(j.status)}</span>
-          </div>`;
-        })
-        .join('');
-
-      els.historyList.querySelectorAll('.history-card').forEach((card) => {
-        const toggle = () => {
-          const ledger = card.querySelector('.history-ledger');
-          if (!ledger) return;
-          ledger.hidden = !ledger.hidden;
-          card.setAttribute('aria-expanded', String(!ledger.hidden));
-        };
-        card.addEventListener('click', toggle);
-        card.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            toggle();
-          }
-        });
-      });
-    }
-    setStep('history');
-  } catch (err) {
-    showAlert('Could not load history', err.message);
-  }
-});
-
-els.btnCloseHistory.addEventListener('click', () => {
-  setStep(state.job ? 'results' : state.plan ? 'preview' : 'upload');
-});
-
-init();
+    await init();
     announce('Connected to Webflow account.');
   } catch (err) {
     els.connectError.hidden = false;

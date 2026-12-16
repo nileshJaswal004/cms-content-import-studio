@@ -431,7 +431,7 @@ body {
 }
 .mapping-layout {
   display: grid;
-  grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
+  grid-template-columns: minmax(360px, 460px) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
@@ -501,6 +501,16 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 6px;
+}
+.suggested-field-row > * { min-width: 0; }
+.filter-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+@media (max-width: 640px) {
+  .filter-grid { grid-template-columns: 1fr; }
 }
 .mapping-col-controls {
   display: flex;
