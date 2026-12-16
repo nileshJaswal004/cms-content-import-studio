@@ -1021,17 +1021,39 @@ async function commitImport() {
           ? batchRows.filter((r) => r.classification !== 'Create')
           : batchRows;
 
+        const batchStartPct = Math.max(10, Math.round((processedEligible / Math.max(1, eligible.length)) * 100));
+        const batchEndPct = Math.max(
+          batchStartPct + 2,
+          Math.round(((processedEligible + batchRows.length) / Math.max(1, eligible.length)) * 100) - 2
+        );
+        let tricklePct = batchStartPct;
+        const batchStartedAt = Date.now();
         els.progressStatusText.textContent = `Sending batch ${i + 1} of ${batches.length} (${payloadRows.length} items) to Webflow Bulk API…`;
 
-        const res = await api('/api/studio/commit-batch', {
-          method: 'POST',
-          body: JSON.stringify({
-            collectionId: state.plan.collectionId,
-            locale: state.plan.locale,
-            schemaHash: state.plan.schemaHash,
-            rows: payloadRows
-          })
-        });
+        const trickleTimer = setInterval(() => {
+          const elapsedSec = Math.floor((Date.now() - batchStartedAt) / 1000);
+          if (tricklePct < batchEndPct) {
+            tricklePct = Math.min(batchEndPct, tricklePct + 1);
+            els.progressFill.style.width = `${tricklePct}%`;
+            els.progressBar.setAttribute('aria-valuenow', String(tricklePct));
+          }
+          els.progressStatusText.textContent = `Sending batch ${i + 1} of ${batches.length} (${payloadRows.length} items) to Webflow Bulk API… (${elapsedSec}s)`;
+        }, 800);
+
+        let res;
+        try {
+          res = await api('/api/studio/commit-batch', {
+            method: 'POST',
+            body: JSON.stringify({
+              collectionId: state.plan.collectionId,
+              locale: state.plan.locale,
+              schemaHash: state.plan.schemaHash,
+              rows: payloadRows
+            })
+          });
+        } finally {
+          clearInterval(trickleTimer);
+        }
         const b = res.batch;
         cmsDashboardUrl = b.cmsDashboardUrl || cmsDashboardUrl;
         summary.completed += b.summary.completed;
