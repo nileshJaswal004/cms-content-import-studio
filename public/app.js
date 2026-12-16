@@ -216,6 +216,7 @@ function setStep(activeStep) {
   els.panelProgress.hidden = activeStep !== 'progress';
   els.panelResults.hidden = activeStep !== 'results';
   els.panelHistory.hidden = activeStep !== 'history';
+  window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 async function api(path, options = {}) {
