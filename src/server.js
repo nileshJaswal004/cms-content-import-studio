@@ -718,6 +718,18 @@ export function createStudioApp(options = {}) {
             signal: AbortSignal.timeout(15000)
           });
           if (!remoteRes.ok) {
+            if (remoteRes.status === 401 || remoteRes.status === 403) {
+              const hint =
+                targetHost === 'docs.google.com'
+                  ? 'This Google Sheet is private. Click Share in Google Sheets and set General access to "Anyone with the link (Viewer)", or use File → Share → Publish to web (CSV).'
+                  : 'Make sure the CSV URL is publicly accessible without requiring a login.';
+              sendJson(res, 400, { error: `Access denied (HTTP ${remoteRes.status}). ${hint}` });
+              return;
+            }
+            if (remoteRes.status === 404) {
+              sendJson(res, 400, { error: 'CSV file not found at that URL (HTTP 404). Check the link and try again.' });
+              return;
+            }
             sendJson(res, 400, { error: `Remote server returned HTTP ${remoteRes.status}.` });
             return;
           }
