@@ -7,13 +7,12 @@ import { computeSchemaHash } from './planner.js';
  * Per-collection + locale serialization lock & durable job ledger.
  */
 function isCmsPlanLimitError(err) {
-  if (!err || ![400, 403, 409].includes(err.status)) return false;
+  if (!err || err.status !== 409) return false;
   const msg = String(err.message || '').toLowerCase();
   return (
     msg.includes('cms database allowed on your current plan') ||
     msg.includes('add cms hosting') ||
     msg.includes('maximum number of items') ||
-    msg.includes('cms item limit') ||
     msg.includes('item limit')
   );
 }
@@ -418,7 +417,7 @@ export class ImportCoordinator {
    * Stateless batch commit for chunked / serverless execution (up to 100 items per Webflow Bulk API call,
    * with automatic row-by-row fallback and 409 CMS plan-limit fail-fast halting).
    */
-  async executeBatchCommit({ cmsClient, collectionId, locale, schemaHash, rows = [], actor, onProgress }) {
+  async executeBatchCommit({ cmsClient, collectionId, locale, schemaHash, rows = [], actor }) {
     return this.withCollectionLock(collectionId, locale, async () => {
       if (schemaHash) {
         const currentSchema = await cmsClient.getCollectionSchema(collectionId);
@@ -434,17 +433,6 @@ export class ImportCoordinator {
       const ledger = [];
       let limitReached = false;
       let limitMessage = null;
-      const emitProgress = () => {
-        if (typeof onProgress === 'function') {
-          onProgress({
-            completed: summary.completed,
-            processed: ledger.length,
-            created: summary.created,
-            updated: summary.updated,
-            failed: summary.failed
-          });
-        }
-      };
 
       const creates = rows.filter((r) => r.classification === 'Create');
       const updates = rows.filter((r) => r.classification === 'Update');
@@ -482,7 +470,6 @@ export class ImportCoordinator {
           continue;
         }
 
-        let remainingChunk = chunk;
         const canBulk = typeof cmsClient.createStagedItemsBulk === 'function' && chunk.length > 1;
         if (canBulk) {
           try {
@@ -511,100 +498,16 @@ export class ImportCoordinator {
                 error: null
               });
             }
-            emitProgress();
             continue;
           } catch (bulkErr) {
             if (isCmsPlanLimitError(bulkErr)) {
-              limitReached = true;
-              limitMessage =
-                'Maximum Webflow CMS items limit reached on your current site plan. Add CMS Hosting in Webflow to create more items.';
-              for (let j = 0; j < chunk.length; j++) {
-                const r = chunk[j];
-                const operationId = `op_${crypto.randomBytes(5).toString('hex')}`;
-                if (j === 0) {
-                  summary.failed++;
-                  ledger.push({
-                    operationId,
-                    rowNumber: r.rowNumber,
-                    slug: r.slug,
-                    action: 'create',
-                    outcome: 'failed',
-                    itemId: null,
-                    error: limitMessage
-                  });
-                } else {
-                  summary.skipped++;
-                  ledger.push({
-                    operationId,
-                    rowNumber: r.rowNumber,
-                    slug: r.slug,
-                    action: 'create',
-                    outcome: 'skipped',
-                    itemId: null,
-                    error: 'Stopped: Webflow CMS item limit reached on your current plan.'
-                  });
-                }
-              }
-              emitProgress();
-              continue;
+              // Fall through to row-by-row for this chunk so any remaining slots succeed before hitting 409
             }
-            console.warn(`[CMS Import Studio] Bulk create fallback (${bulkErr.status || 'err'}): ${bulkErr.message}`);
-            // Sub-chunk into 10-item bulk calls so only slices with a bad row fall back to 1-by-1
-            if (chunk.length > 10) {
-              const badSlices = [];
-              for (let s = 0; s < chunk.length; s += 10) {
-                const sub = chunk.slice(s, s + 10);
-                if (limitReached) {
-                  badSlices.push(...sub);
-                  continue;
-                }
-                if (sub.length > 1) {
-                  try {
-                    const subCreated = await cmsClient.createStagedItemsBulk(
-                      collectionId,
-                      locale,
-                      sub.map((r) => ({
-                        fieldData: r.patchFieldData,
-                        isDraft: r.publishState?.isDraft !== false,
-                        isArchived: Boolean(r.publishState?.isArchived)
-                      })),
-                      { isDraft: true }
-                    );
-                    for (let j = 0; j < sub.length; j++) {
-                      const r = sub[j];
-                      const created = subCreated[j];
-                      summary.completed++;
-                      summary.created++;
-                      ledger.push({
-                        operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
-                        rowNumber: r.rowNumber,
-                        slug: r.slug,
-                        action: 'create',
-                        outcome: 'completed',
-                        itemId: created?.id || null,
-                        error: null
-                      });
-                    }
-                    emitProgress();
-                    continue;
-                  } catch (subErr) {
-                    if (isCmsPlanLimitError(subErr)) {
-                      limitReached = true;
-                      limitMessage =
-                        'Maximum Webflow CMS items limit reached on your current site plan. Add CMS Hosting in Webflow to create more items.';
-                    }
-                    badSlices.push(...sub);
-                    continue;
-                  }
-                }
-                badSlices.push(...sub);
-              }
-              remainingChunk = badSlices;
-            }
+            // Fall back to row-by-row for this chunk on partial/validation error
           }
         }
 
-        for (const r of remainingChunk) {
+        for (const r of chunk) {
           const operationId = `op_${crypto.randomBytes(5).toString('hex')}`;
           if (limitReached) {
             summary.skipped++;
@@ -635,7 +538,6 @@ export class ImportCoordinator {
               itemId: created?.id || null,
               error: null
             });
-            emitProgress();
           } catch (writeErr) {
             if (isCmsPlanLimitError(writeErr)) {
               limitReached = true;
@@ -699,10 +601,8 @@ export class ImportCoordinator {
                 error: null
               });
             }
-            emitProgress();
             continue;
-          } catch (bulkUpdateErr) {
-            console.warn(`[CMS Import Studio] Bulk update fallback (${bulkUpdateErr.status || 'err'}): ${bulkUpdateErr.message}`);
+          } catch {
             // Fall back to row-by-row for this chunk
           }
         }
