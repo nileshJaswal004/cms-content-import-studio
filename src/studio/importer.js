@@ -281,11 +281,15 @@ export class ImportCoordinator {
 
           try {
             if (row.classification === 'Create') {
+              const rowOpts = {
+                isDraft: row.publishState?.isDraft !== false,
+                isArchived: Boolean(row.publishState?.isArchived)
+              };
               const created = await cmsClient.createStagedItem(
                 plan.collectionId,
                 plan.locale,
                 row.patchFieldData,
-                { isDraft: true }
+                rowOpts
               );
               job.summary.completed++;
               job.summary.created++;
@@ -299,12 +303,16 @@ export class ImportCoordinator {
                 error: null
               });
             } else if (row.classification === 'Update') {
+              const rowOpts = {
+                isDraft: row.publishState?.isDraft !== false,
+                isArchived: Boolean(row.publishState?.isArchived)
+              };
               const updated = await cmsClient.updateStagedItem(
                 plan.collectionId,
                 row.targetItemId,
                 plan.locale,
                 row.patchFieldData,
-                { isDraft: true }
+                rowOpts
               );
               job.summary.completed++;
               job.summary.updated++;
@@ -468,7 +476,11 @@ export class ImportCoordinator {
             const createdItems = await cmsClient.createStagedItemsBulk(
               collectionId,
               locale,
-              chunk.map((r) => r.patchFieldData),
+              chunk.map((r) => ({
+                fieldData: r.patchFieldData,
+                isDraft: r.publishState?.isDraft !== false,
+                isArchived: Boolean(r.publishState?.isArchived)
+              })),
               { isDraft: true }
             );
             for (let j = 0; j < chunk.length; j++) {
@@ -511,7 +523,10 @@ export class ImportCoordinator {
             continue;
           }
           try {
-            const created = await cmsClient.createStagedItem(collectionId, locale, r.patchFieldData, { isDraft: true });
+            const created = await cmsClient.createStagedItem(collectionId, locale, r.patchFieldData, {
+              isDraft: r.publishState?.isDraft !== false,
+              isArchived: Boolean(r.publishState?.isArchived)
+            });
             summary.completed++;
             summary.created++;
             ledger.push({
@@ -563,7 +578,12 @@ export class ImportCoordinator {
             const updatedItems = await cmsClient.updateStagedItemsBulk(
               collectionId,
               locale,
-              chunk.map((r) => ({ itemId: r.targetItemId, fieldData: r.patchFieldData })),
+              chunk.map((r) => ({
+                itemId: r.targetItemId,
+                fieldData: r.patchFieldData,
+                isDraft: r.publishState?.isDraft !== false,
+                isArchived: Boolean(r.publishState?.isArchived)
+              })),
               { isDraft: true }
             );
             for (let j = 0; j < chunk.length; j++) {
@@ -595,7 +615,10 @@ export class ImportCoordinator {
               r.targetItemId,
               locale,
               r.patchFieldData,
-              { isDraft: true }
+              {
+                isDraft: r.publishState?.isDraft !== false,
+                isArchived: Boolean(r.publishState?.isArchived)
+              }
             );
             summary.completed++;
             summary.updated++;

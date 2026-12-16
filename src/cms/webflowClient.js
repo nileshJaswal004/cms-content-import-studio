@@ -152,9 +152,9 @@ export class WebflowCmsClient {
     }
   }
 
-  async createStagedItem(collectionId, locale, fieldData, options = { isDraft: true }) {
+  async createStagedItem(collectionId, locale, fieldData, options = { isDraft: true, isArchived: false }) {
     const body = {
-      isArchived: false,
+      isArchived: Boolean(options.isArchived),
       isDraft: options.isDraft !== false,
       fieldData
     };
@@ -165,9 +165,9 @@ export class WebflowCmsClient {
     });
   }
 
-  async updateStagedItem(collectionId, itemId, locale, fieldData, options = { isDraft: true }) {
+  async updateStagedItem(collectionId, itemId, locale, fieldData, options = { isDraft: true, isArchived: false }) {
     const body = {
-      isArchived: false,
+      isArchived: Boolean(options.isArchived),
       isDraft: options.isDraft !== false,
       fieldData
     };
@@ -178,13 +178,17 @@ export class WebflowCmsClient {
     });
   }
 
-  async createStagedItemsBulk(collectionId, locale, fieldDataList, options = { isDraft: true }) {
+  async createStagedItemsBulk(collectionId, locale, itemsOrFieldData, options = { isDraft: true, isArchived: false }) {
     const created = [];
-    for (let i = 0; i < fieldDataList.length; i += 100) {
-      const chunk = fieldDataList.slice(i, i + 100).map((fieldData) => {
+    for (let i = 0; i < itemsOrFieldData.length; i += 100) {
+      const chunk = itemsOrFieldData.slice(i, i + 100).map((item) => {
+        const hasEnvelope = item && typeof item === 'object' && 'fieldData' in item;
+        const fieldData = hasEnvelope ? item.fieldData : item;
+        const isDraft = hasEnvelope && item.isDraft !== undefined ? item.isDraft : options.isDraft !== false;
+        const isArchived = hasEnvelope && item.isArchived !== undefined ? item.isArchived : Boolean(options.isArchived);
         const entry = {
-          isArchived: false,
-          isDraft: options.isDraft !== false,
+          isArchived: Boolean(isArchived),
+          isDraft: isDraft !== false,
           fieldData
         };
         if (locale && locale !== 'primary') entry.cmsLocaleId = locale;
@@ -199,15 +203,17 @@ export class WebflowCmsClient {
     return created;
   }
 
-  async updateStagedItemsBulk(collectionId, locale, updatesList, options = { isDraft: true }) {
+  async updateStagedItemsBulk(collectionId, locale, updatesList, options = { isDraft: true, isArchived: false }) {
     const updated = [];
     for (let i = 0; i < updatesList.length; i += 100) {
-      const chunk = updatesList.slice(i, i + 100).map(({ itemId, fieldData }) => {
+      const chunk = updatesList.slice(i, i + 100).map((item) => {
+        const isDraft = item.isDraft !== undefined ? item.isDraft : options.isDraft !== false;
+        const isArchived = item.isArchived !== undefined ? item.isArchived : Boolean(options.isArchived);
         const entry = {
-          id: itemId,
-          isArchived: false,
-          isDraft: options.isDraft !== false,
-          fieldData
+          id: item.itemId,
+          isArchived: Boolean(isArchived),
+          isDraft: isDraft !== false,
+          fieldData: item.fieldData
         };
         if (locale && locale !== 'primary') entry.cmsLocaleId = locale;
         return entry;

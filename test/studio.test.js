@@ -908,4 +908,110 @@ describe('Security, Drift, Duplicate Submission, Throttling & Reconciliation', (
       server.close();
     }
   });
+
+  it('supports SSRF-safe CSV URL / Google Sheets fetch, conditional row filtering, and Draft/Staged/Archived publish states', async () => {
+    const cms = new SandboxCmsClient();
+    const fetchedUrls = [];
+    const mockFetch = async (url) => {
+      fetchedUrls.push(String(url));
+      if (String(url).includes('html-page')) {
+        return new Response('<html>Sign in</html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+      }
+      return new Response('Name,Slug,Category,Status\nSheet Row,sheet-row,guides,Staged\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/csv' }
+      });
+    };
+
+    const { server, coordinator } = createStudioApp({
+      cmsClient: cms,
+      requireConnect: false,
+      fetchImpl: mockFetch
+    });
+    await new Promise((r) => server.listen(0, r));
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    try {
+      // 1. SSRF / non-HTTPS blocks
+      for (const badUrl of [
+        'http://example.com/data.csv',
+        'https://localhost/secret.csv',
+        'https://169.254.169.254/latest/meta-data'
+      ]) {
+        const badRes = await fetch(`${base}/api/studio/fetch-csv`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: badUrl })
+        });
+        assert.equal(badRes.status, 400);
+      }
+
+      // 2. HTML response rejected cleanly
+      const htmlRes = await fetch(`${base}/api/studio/fetch-csv`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://example.com/html-page' })
+      });
+      assert.equal(htmlRes.status, 400);
+
+      // 3. Google Sheets URL rewritten to /export?format=csv&gid=...
+      const gsRes = await fetch(`${base}/api/studio/fetch-csv`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://docs.google.com/spreadsheets/d/sheetXYZ123/edit#gid=456' })
+      });
+      assert.equal(gsRes.status, 200);
+      const gsData = await gsRes.json();
+      assert.equal(fetchedUrls.at(-1), 'https://docs.google.com/spreadsheets/d/sheetXYZ123/export?format=csv&gid=456');
+      assert.match(gsData.csvText, /Sheet Row/);
+
+      // 4. Conditional rowFilter + Draft/Staged/Archived publish states + Live rejection
+      const csv = parseCsv(
+        Buffer.from(
+          'Name,Slug,Category,Status,PubState\n' +
+            'Draft Post,draft-post,guides,Ready,Draft\n' +
+            'Staged Post,staged-post,guides,Ready,Staged\n' +
+            'Archived Post,arch-post,guides,Ready,Archived\n' +
+            'Skipped Row,skip-row,guides,Skip,Draft\n' +
+            'Unsafe Live,unsafe-live,guides,Ready,Live\n',
+          'utf8'
+        )
+      );
+
+      const plan = await buildImportPlan({
+        cmsClient: cms,
+        collectionId: 'col_resources',
+        locale: 'en',
+        parsedCsv: csv,
+        mapping: { name: 'Name', slug: 'Slug', category: 'Category', __publishState: 'PubState' },
+        actor: 'alice',
+        rowFilter: { column: 'Status', operator: 'equals', value: 'Ready' }
+      });
+
+      assert.equal(plan.counts.filtered, 1);
+      assert.equal(plan.counts.create, 3);
+      assert.equal(plan.counts.conflict, 1);
+      assert.match(plan.rows[3].issues[0], /Invalid publish state "Live"/);
+
+      const batch = await coordinator.executeBatchCommit({
+        cmsClient: cms,
+        collectionId: 'col_resources',
+        locale: 'en',
+        schemaHash: plan.schemaHash,
+        rows: plan.rows.filter((r) => r.classification === 'Create'),
+        actor: 'alice'
+      });
+      assert.equal(batch.summary.created, 3);
+
+      const staged = await cms.listStagedItems('col_resources', 'en');
+      const bySlug = new Map(staged.map((i) => [i.fieldData.slug, i]));
+      assert.equal(bySlug.get('draft-post').isDraft, true);
+      assert.equal(bySlug.get('draft-post').isArchived, false);
+      assert.equal(bySlug.get('staged-post').isDraft, false);
+      assert.equal(bySlug.get('staged-post').isArchived, false);
+      assert.equal(bySlug.get('arch-post').isArchived, true);
+    } finally {
+      server.close();
+    }
+  });
 });

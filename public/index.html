@@ -107,6 +107,15 @@
             </div>
           </div>
         </div>
+
+        <div class="form-group" style="margin-top: 16px">
+          <label for="input-csv-url">Or import from Google Sheets / CSV URL</label>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">
+            <input id="input-csv-url" type="url" class="input" style="flex: 1; min-width: 240px" placeholder="https://docs.google.com/spreadsheets/d/... or https://.../data.csv" />
+            <button id="btn-fetch-csv-url" type="button" class="btn btn-secondary">Fetch CSV</button>
+          </div>
+          <p class="helper-text">Google Sheets links must be shared as "Anyone with the link" or published as CSV.</p>
+        </div>
       </section>
 
       <!-- STEP 2: MAP FIELDS -->
@@ -153,7 +162,24 @@
           </div>
         </div>
 
-        <label class="checkbox-row" style="margin-top: 16px">
+        <div class="form-group" style="margin-top: 16px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg)">
+          <label for="filter-col" style="margin-bottom: 6px; display: block">Filter CSV rows before preview (optional)</label>
+          <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center">
+            <select id="filter-col" class="input">
+              <option value="">— All rows (no filter) —</option>
+            </select>
+            <select id="filter-op" class="input">
+              <option value="equals">equals</option>
+              <option value="not_equals">does not equal</option>
+              <option value="contains">contains</option>
+              <option value="not_empty">is not empty</option>
+              <option value="empty">is empty</option>
+            </select>
+            <input id="filter-val" type="text" class="input" placeholder="Value (e.g. Ready, Blog)" />
+          </div>
+        </div>
+
+        <label class="checkbox-row" style="margin-top: 14px">
           <input id="chk-auto-slug" type="checkbox" />
           <span>Auto-generate Slug from Name when Slug column is unmapped or blank</span>
         </label>

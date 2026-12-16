@@ -33,6 +33,42 @@ export function suggestMappings(headers, schemaFields) {
   return mapping;
 }
 
+export function matchesRowFilter(rowValues, rowFilter) {
+  if (!rowFilter || !rowFilter.column) return true;
+  const cell = String(rowValues?.[rowFilter.column] ?? '').trim().toLowerCase();
+  const target = String(rowFilter.value ?? '').trim().toLowerCase();
+  switch (rowFilter.operator || 'equals') {
+    case 'equals':
+      return cell === target;
+    case 'not_equals':
+      return cell !== target;
+    case 'contains':
+      return cell.includes(target);
+    case 'not_empty':
+      return cell !== '';
+    case 'empty':
+      return cell === '';
+    default:
+      return true;
+  }
+}
+
+export function parsePublishState(rawVal) {
+  const norm = String(rawVal ?? '').trim().toLowerCase();
+  if (norm === '' || norm === 'draft') {
+    return { isDraft: true, isArchived: false, label: 'Draft' };
+  }
+  if (norm === 'staged' || norm === 'ready' || norm === 'queued') {
+    return { isDraft: false, isArchived: false, label: 'Staged' };
+  }
+  if (norm === 'archived' || norm === 'archive') {
+    return { isDraft: true, isArchived: true, label: 'Archived' };
+  }
+  return {
+    error: `Invalid publish state "${String(rawVal).trim()}" (allowed: Draft, Staged, Archived).`
+  };
+}
+
 export function validateMapping(mapping, schemaFields, headers, options = {}) {
   const errors = [];
   const headerSet = new Set(headers);
@@ -63,6 +99,17 @@ export function validateMapping(mapping, schemaFields, headers, options = {}) {
       );
     } else {
       usedSources.set(sourceCol, field.displayName);
+    }
+  }
+
+  const pubCol = (mapping.__publishState || '').trim();
+  if (pubCol) {
+    if (!headerSet.has(pubCol)) {
+      errors.push(`Mapped column "${pubCol}" for Publish State does not exist in CSV headers.`);
+    } else if (usedSources.has(pubCol)) {
+      errors.push(
+        `CSV column "${pubCol}" is mapped to both "${usedSources.get(pubCol)}" and "Publish State". Enforce one source column per mapped field.`
+      );
     }
   }
 
@@ -140,6 +187,7 @@ export async function buildImportPlan({
   ignoreMissingOptionalRefs = false,
   autoGenerateSlug = false,
   transforms = {},
+  rowFilter = null,
   externalDuplicateSlugs = null,
   ttlMs = DEFAULT_PLAN_TTL_MS
 }) {
@@ -219,9 +267,13 @@ export async function buildImportPlan({
     }
   }
 
+  // Apply optional conditional row filter before slug/duplicate pass
+  const filteredRows = (parsedCsv.rows || []).filter((row) => matchesRowFilter(row.values, rowFilter));
+  const filteredOutCount = (parsedCsv.rows || []).length - filteredRows.length;
+
   // First pass: normalize input slugs (or auto-generate from Name) & detect duplicates in CSV
   const slugCounts = new Map();
-  const normalizedRows = parsedCsv.rows.map((row) => {
+  const normalizedRows = filteredRows.map((row) => {
     const rawSlugVal = mapping.slug ? row.values[mapping.slug] ?? '' : '';
     const transformedSlug = applyColumnTransforms(rawSlugVal, transforms.slug);
     let normSlug = String(transformedSlug).trim().toLowerCase();
@@ -237,7 +289,14 @@ export async function buildImportPlan({
   });
 
   const plannedRows = [];
-  const counts = { create: 0, update: 0, unchanged: 0, conflict: 0, total: normalizedRows.length };
+  const counts = {
+    create: 0,
+    update: 0,
+    unchanged: 0,
+    conflict: 0,
+    filtered: filteredOutCount,
+    total: normalizedRows.length
+  };
   const expectedTargetSnapshots = {};
   const expectedRefSnapshots = {};
   const expectedStagedSlugs = Array.from(stagedBySlug.keys());
@@ -260,6 +319,17 @@ export async function buildImportPlan({
       const dupCount = externalDuplicateSlugs?.[slug] ?? (slugCounts.get(slug) || 0);
       if (dupCount > 1) {
         issues.push(`Duplicate input slug "${slug}" appears ${dupCount} times in this CSV.`);
+      }
+    }
+
+    // 1B. Resolve optional per-row Publish State (Draft / Staged / Archived; default Draft)
+    let publishState = { isDraft: true, isArchived: false, label: 'Draft' };
+    if (mapping.__publishState) {
+      const parsedState = parsePublishState(entry.raw[mapping.__publishState] ?? '');
+      if (parsedState.error) {
+        issues.push(parsedState.error);
+      } else {
+        publishState = parsedState;
       }
     }
 
@@ -542,6 +612,18 @@ export async function buildImportPlan({
         }
       }
 
+      if (mapping.__publishState) {
+        const prevStateLabel = stagedMatch.isArchived ? 'Archived' : stagedMatch.isDraft ? 'Draft' : 'Staged';
+        if (publishState.label !== prevStateLabel) {
+          changedFields.push({
+            fieldSlug: '__publishState',
+            displayName: 'Publish State',
+            before: prevStateLabel,
+            after: publishState.label
+          });
+        }
+      }
+
       const liveCounterpart = liveById.get(stagedMatch.id);
       if (changedFields.length > 0 && liveCounterpart && hasPendingStagedChanges(stagedMatch, liveCounterpart)) {
         issues.push(
@@ -573,6 +655,7 @@ export async function buildImportPlan({
       categoryDisplay,
       changedFields,
       patchFieldData,
+      publishState,
       issues
     });
   }

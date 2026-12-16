@@ -152,7 +152,12 @@ const els = {
   tfDelimiterGroup: document.getElementById('tf-delimiter-group'),
   tfDelimiter: document.getElementById('tf-delimiter'),
   tfAdvancedDetails: document.getElementById('tf-advanced-details'),
-  btnClearTransforms: document.getElementById('btn-clear-transforms')
+  btnClearTransforms: document.getElementById('btn-clear-transforms'),
+  inputCsvUrl: document.getElementById('input-csv-url'),
+  btnFetchCsvUrl: document.getElementById('btn-fetch-csv-url'),
+  filterCol: document.getElementById('filter-col'),
+  filterOp: document.getElementById('filter-op'),
+  filterVal: document.getElementById('filter-val')
 };
 
 function announce(msg) {
@@ -448,6 +453,49 @@ function renderMappingStep(totalRows = state.totalRows || 0) {
     els.mappingRows.appendChild(row);
   }
 
+  // Special Publish State mapping row (Draft / Staged / Archived; safe default: Draft)
+  const pubRow = document.createElement('div');
+  pubRow.className = 'mapping-row';
+  const pubLabel = document.createElement('div');
+  pubLabel.innerHTML =
+    '<strong>Publish State</strong> <span class="muted text-sm">(Optional)</span>' +
+    '<div class="muted text-sm">Allowed: <code>Draft</code>, <code>Staged</code>, <code>Archived</code> · Default: Draft</div>';
+  const pubSelect = document.createElement('select');
+  pubSelect.className = 'input';
+  pubSelect.dataset.special = '__publishState';
+  pubSelect.setAttribute('aria-label', 'Map CSV column for Publish State');
+  const pubDefaultOpt = document.createElement('option');
+  pubDefaultOpt.value = '';
+  pubDefaultOpt.textContent = '— Default: Draft (isDraft: true) —';
+  pubSelect.appendChild(pubDefaultOpt);
+  for (const h of state.headers) {
+    const opt = document.createElement('option');
+    opt.value = h;
+    opt.textContent = h;
+    if (state.mapping.__publishState === h) opt.selected = true;
+    pubSelect.appendChild(opt);
+  }
+  pubSelect.addEventListener('change', () => {
+    state.mapping.__publishState = pubSelect.value;
+    validateMappingClient();
+    renderSuggestedFields();
+  });
+  pubRow.appendChild(pubLabel);
+  pubRow.appendChild(pubSelect);
+  els.mappingRows.appendChild(pubRow);
+
+  if (els.filterCol) {
+    const prevFilterCol = els.filterCol.value;
+    els.filterCol.innerHTML = '<option value="">— All rows (no filter) —</option>';
+    for (const h of state.headers) {
+      const opt = document.createElement('option');
+      opt.value = h;
+      opt.textContent = h;
+      if (h === prevFilterCol) opt.selected = true;
+      els.filterCol.appendChild(opt);
+    }
+  }
+
   validateMappingClient();
   renderSuggestedFields();
 
@@ -473,6 +521,8 @@ function validateMappingClient() {
     const col = (state.mapping[f.slug] || '').trim();
     if (col) colCounts.set(col, (colCounts.get(col) || 0) + 1);
   }
+  const pubCol = (state.mapping.__publishState || '').trim();
+  if (pubCol) colCounts.set(pubCol, (colCounts.get(pubCol) || 0) + 1);
 
   const autoSlug = Boolean(els.chkAutoSlug?.checked && (state.mapping.name || '').trim());
   let hasDuplicate = false;
@@ -487,6 +537,12 @@ function validateMappingClient() {
     if (isMissing) missingRequired.push(f.displayName);
     if (sel) sel.classList.toggle('input-invalid', isDup || isMissing);
   });
+  const pubSel = els.mappingRows.querySelector('select[data-special="__publishState"]');
+  if (pubSel) {
+    const isPubDup = pubCol && (colCounts.get(pubCol) || 0) > 1;
+    if (isPubDup) hasDuplicate = true;
+    pubSel.classList.toggle('input-invalid', Boolean(isPubDup));
+  }
 
   if (hasDuplicate) {
     els.mappingValidationHint.textContent = 'Each CSV column can only be mapped to one CMS field.';
@@ -515,7 +571,7 @@ function loadSavedMapping(siteId, collectionId, headers, suggested, schemaFields
     const validSlugs = new Set((schemaFields || []).map((f) => f.slug));
     const merged = { ...suggested };
     for (const [fieldSlug, colName] of Object.entries(saved)) {
-      if (validSlugs.size > 0 && !validSlugs.has(fieldSlug)) continue;
+      if (fieldSlug !== '__publishState' && validSlugs.size > 0 && !validSlugs.has(fieldSlug)) continue;
       if (colName === '' || headerSet.has(colName)) {
         merged[fieldSlug] = colName;
       }
@@ -543,10 +599,40 @@ async function generatePreview() {
   try {
     const autoGenerateSlug = Boolean(els.chkAutoSlug?.checked);
     const ignoreMissingOptionalRefs = Boolean(els.chkIgnoreMissingRefs?.checked);
+    const rowFilter =
+      els.filterCol?.value
+        ? {
+            column: els.filterCol.value,
+            operator: els.filterOp?.value || 'equals',
+            value: els.filterVal?.value || ''
+          }
+        : null;
+
+    const matchesFilterClient = (vals) => {
+      if (!rowFilter || !rowFilter.column) return true;
+      const cell = String(vals?.[rowFilter.column] ?? '').trim().toLowerCase();
+      const target = String(rowFilter.value ?? '').trim().toLowerCase();
+      switch (rowFilter.operator) {
+        case 'equals':
+          return cell === target;
+        case 'not_equals':
+          return cell !== target;
+        case 'contains':
+          return cell.includes(target);
+        case 'not_empty':
+          return cell !== '';
+        case 'empty':
+          return cell === '';
+        default:
+          return true;
+      }
+    };
+
     const slugCol = state.mapping?.slug || '';
     const nameCol = state.mapping?.name || '';
     const slugCounts = {};
     for (const r of state.parsedRows || []) {
+      if (!matchesFilterClient(r.values)) continue;
       let s = slugCol ? String(r.values?.[slugCol] ?? '').trim().toLowerCase() : '';
       if (!s && autoGenerateSlug && nameCol) {
         s = String(r.values?.[nameCol] ?? '')
@@ -584,6 +670,7 @@ async function generatePreview() {
           ignoreMissingOptionalRefs,
           autoGenerateSlug,
           transforms: state.transforms || {},
+          rowFilter,
           duplicateSlugs
         })
       });
@@ -1537,6 +1624,9 @@ function renderSuggestedFields() {
       .map((f) => (state.mapping?.[f.slug] || '').trim())
       .filter(Boolean)
   );
+  if (state.mapping?.__publishState) {
+    mappedCols.add(state.mapping.__publishState.trim());
+  }
 
   const unmapped = (state.headers || []).filter(
     (h) => !mappedCols.has(h) && !WEBFLOW_EXPORT_META_COLS.has(h.trim().toLowerCase())
@@ -1640,6 +1730,36 @@ function renderSuggestedFields() {
 }
 
 els.chkAutoSlug?.addEventListener('change', () => validateMappingClient());
+
+els.filterOp?.addEventListener('change', () => {
+  if (!els.filterVal) return;
+  const noVal = els.filterOp.value === 'empty' || els.filterOp.value === 'not_empty';
+  els.filterVal.disabled = noVal;
+  if (noVal) els.filterVal.value = '';
+});
+
+els.btnFetchCsvUrl?.addEventListener('click', async () => {
+  const url = (els.inputCsvUrl?.value || '').trim();
+  if (!url) {
+    showAlert('Missing URL', 'Please enter an HTTPS CSV or Google Sheets URL.');
+    return;
+  }
+  clearAlert();
+  els.btnFetchCsvUrl.disabled = true;
+  els.btnFetchCsvUrl.textContent = 'Fetching…';
+  try {
+    const data = await api('/api/studio/fetch-csv', {
+      method: 'POST',
+      body: JSON.stringify({ url })
+    });
+    await handleCsvInput(data.filename, data.csvText);
+  } catch (err) {
+    showAlert('Could not fetch CSV URL', err.message);
+  } finally {
+    els.btnFetchCsvUrl.disabled = false;
+    els.btnFetchCsvUrl.textContent = 'Fetch CSV';
+  }
+});
 
 els.chkSelectAllSuggested?.addEventListener('change', () => {
   const checked = els.chkSelectAllSuggested.checked;

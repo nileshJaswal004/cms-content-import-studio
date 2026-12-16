@@ -151,7 +151,7 @@ export class SandboxCmsClient {
     return structuredClone(item);
   }
 
-  async createStagedItem(collectionId, locale = this.defaultLocale, fieldData = {}, options = { isDraft: true }) {
+  async createStagedItem(collectionId, locale = this.defaultLocale, fieldData = {}, options = { isDraft: true, isArchived: false }) {
     const map = this.stagedItems.get(collectionId);
     if (!map) throw new Error(`Collection "${collectionId}" not found.`);
 
@@ -160,7 +160,7 @@ export class SandboxCmsClient {
     const item = {
       id,
       cmsLocaleId: locale,
-      isArchived: false,
+      isArchived: Boolean(options.isArchived),
       isDraft: options.isDraft !== false,
       createdOn: now,
       lastUpdated: now,
@@ -171,7 +171,7 @@ export class SandboxCmsClient {
     return structuredClone(item);
   }
 
-  async updateStagedItem(collectionId, itemId, locale = this.defaultLocale, fieldData = {}, options = { isDraft: true }) {
+  async updateStagedItem(collectionId, itemId, locale = this.defaultLocale, fieldData = {}, options = { isDraft: true, isArchived: false }) {
     const map = this.stagedItems.get(collectionId);
     if (!map) throw new Error(`Collection "${collectionId}" not found.`);
     const existing = map.get(itemId);
@@ -181,6 +181,7 @@ export class SandboxCmsClient {
 
     const updated = {
       ...existing,
+      isArchived: options.isArchived !== undefined ? Boolean(options.isArchived) : existing.isArchived,
       isDraft: options.isDraft !== false,
       lastUpdated: new Date().toISOString(),
       fieldData: {
@@ -192,18 +193,27 @@ export class SandboxCmsClient {
     return structuredClone(updated);
   }
 
-  async createStagedItemsBulk(collectionId, locale = this.defaultLocale, fieldDataList = [], options = { isDraft: true }) {
+  async createStagedItemsBulk(collectionId, locale = this.defaultLocale, itemsOrFieldData = [], options = { isDraft: true, isArchived: false }) {
     const results = [];
-    for (const fd of fieldDataList) {
-      results.push(await this.createStagedItem(collectionId, locale, fd, options));
+    for (const item of itemsOrFieldData) {
+      const hasEnvelope = item && typeof item === 'object' && 'fieldData' in item;
+      const fieldData = hasEnvelope ? item.fieldData : item;
+      const itemOpts = hasEnvelope
+        ? { isDraft: item.isDraft !== false, isArchived: Boolean(item.isArchived) }
+        : options;
+      results.push(await this.createStagedItem(collectionId, locale, fieldData, itemOpts));
     }
     return results;
   }
 
-  async updateStagedItemsBulk(collectionId, locale = this.defaultLocale, updatesList = [], options = { isDraft: true }) {
+  async updateStagedItemsBulk(collectionId, locale = this.defaultLocale, updatesList = [], options = { isDraft: true, isArchived: false }) {
     const results = [];
-    for (const { itemId, fieldData } of updatesList) {
-      results.push(await this.updateStagedItem(collectionId, itemId, locale, fieldData, options));
+    for (const item of updatesList) {
+      const itemOpts =
+        item.isDraft !== undefined || item.isArchived !== undefined
+          ? { isDraft: item.isDraft !== false, isArchived: Boolean(item.isArchived) }
+          : options;
+      results.push(await this.updateStagedItem(collectionId, item.itemId, locale, item.fieldData, itemOpts));
     }
     return results;
   }

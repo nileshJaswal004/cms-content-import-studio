@@ -1,5 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -39,6 +41,68 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png'
 };
+
+function isPrivateOrReservedIp(ip) {
+  let addr = String(ip || '').trim().toLowerCase();
+  if (addr.startsWith('::ffff:')) addr = addr.slice(7);
+  if (net.isIPv4(addr)) {
+    const parts = addr.split('.').map(Number);
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  if (net.isIPv6(addr)) {
+    return addr === '::1' || addr === '::' || addr.startsWith('fe80:') || addr.startsWith('fc') || addr.startsWith('fd');
+  }
+  return true;
+}
+
+function normalizeRemoteCsvUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || '').trim());
+  } catch {
+    throw Object.assign(new Error('Please enter a valid HTTPS URL.'), { status: 400 });
+  }
+  if (parsed.protocol !== 'https:') {
+    throw Object.assign(new Error('Only HTTPS URLs are allowed for remote CSV import.'), { status: 400 });
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw Object.assign(new Error('Local or internal hostnames are not allowed.'), { status: 400 });
+  }
+  if (net.isIP(host) && isPrivateOrReservedIp(host)) {
+    throw Object.assign(new Error('Private or reserved IP addresses are not allowed.'), { status: 400 });
+  }
+
+  // Auto-rewrite Google Sheets share/edit URLs to CSV export URL
+  if (host === 'docs.google.com') {
+    const m = parsed.pathname.match(/^\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+    if (m) {
+      const sheetId = m[1];
+      let gid = parsed.searchParams.get('gid');
+      if (!gid && parsed.hash) {
+        const hm = parsed.hash.match(/gid=(\d+)/);
+        if (hm) gid = hm[1];
+      }
+      const exportUrl = new URL(`https://docs.google.com/spreadsheets/d/${sheetId}/export`);
+      exportUrl.searchParams.set('format', 'csv');
+      if (gid) exportUrl.searchParams.set('gid', gid);
+      return {
+        url: exportUrl.toString(),
+        suggestedFilename: `google-sheet-${sheetId.slice(0, 8)}.csv`
+      };
+    }
+  }
+
+  const base = path.basename(parsed.pathname) || 'remote-import.csv';
+  const suggestedFilename = base.toLowerCase().endsWith('.csv') ? base : `${base}.csv`;
+  return { url: parsed.toString(), suggestedFilename };
+}
 
 export function createStudioApp(options = {}) {
   const webflowToken = options.webflowToken ?? process.env.WEBFLOW_API_TOKEN;
@@ -635,6 +699,48 @@ export function createStudioApp(options = {}) {
           return;
         }
 
+        if (pathname === '/api/studio/fetch-csv' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const { url: targetUrl, suggestedFilename } = normalizeRemoteCsvUrl(body.url);
+          const targetHost = new URL(targetUrl).hostname;
+
+          if (!options.fetchImpl && !net.isIP(targetHost)) {
+            const addrs = await dns.lookup(targetHost, { all: true }).catch(() => []);
+            if (addrs.length === 0 || addrs.some((a) => isPrivateOrReservedIp(a.address))) {
+              sendJson(res, 400, { error: 'Remote host resolved to a blocked or unreachable address.' });
+              return;
+            }
+          }
+
+          const fetchFn = options.fetchImpl || globalThis.fetch;
+          const remoteRes = await fetchFn(targetUrl, {
+            redirect: 'follow',
+            signal: AbortSignal.timeout(15000)
+          });
+          if (!remoteRes.ok) {
+            sendJson(res, 400, { error: `Remote server returned HTTP ${remoteRes.status}.` });
+            return;
+          }
+          const ctype = (remoteRes.headers.get('content-type') || '').toLowerCase();
+          if (ctype.includes('text/html')) {
+            sendJson(res, 400, {
+              error:
+                'The URL returned an HTML page instead of a CSV file. For Google Sheets, share as "Anyone with the link" or use File → Share → Publish to web (CSV).'
+            });
+            return;
+          }
+          const buf = Buffer.from(await remoteRes.arrayBuffer());
+          if (buf.byteLength > maxBytes) {
+            sendJson(res, 413, {
+              error: `Remote CSV exceeds maximum allowed size of ${Math.round(maxBytes / (1024 * 1024))} MB.`
+            });
+            return;
+          }
+          const csvText = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+          sendJson(res, 200, { filename: suggestedFilename, csvText });
+          return;
+        }
+
         if (pathname === '/api/studio/parse' && req.method === 'POST') {
           const body = await readJsonBody(req);
           const collectionId = body.collectionId || (ctx.allowedCols ? Array.from(ctx.allowedCols)[0] : null);
@@ -676,7 +782,8 @@ export function createStudioApp(options = {}) {
             actor,
             ignoreMissingOptionalRefs: Boolean(body.ignoreMissingOptionalRefs),
             autoGenerateSlug: Boolean(body.autoGenerateSlug),
-            transforms: body.transforms || {}
+            transforms: body.transforms || {},
+            rowFilter: body.rowFilter || null
           });
           planStore.save(plan);
 
@@ -721,6 +828,7 @@ export function createStudioApp(options = {}) {
             ignoreMissingOptionalRefs: Boolean(body.ignoreMissingOptionalRefs),
             autoGenerateSlug: Boolean(body.autoGenerateSlug),
             transforms: body.transforms || {},
+            rowFilter: body.rowFilter || null,
             externalDuplicateSlugs: body.duplicateSlugs || null
           });
 
