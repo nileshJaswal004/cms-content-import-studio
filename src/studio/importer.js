@@ -549,7 +549,58 @@ export class ImportCoordinator {
               continue;
             }
             console.warn(`[CMS Import Studio] Bulk create fallback (${bulkErr.status || 'err'}): ${bulkErr.message}`);
-            // Fall back to row-by-row only for non-plan-limit (e.g. per-row validation) errors
+            // Sub-chunk into 10-item bulk calls so only slices with a bad row fall back to 1-by-1
+            if (chunk.length > 10) {
+              const badSlices = [];
+              for (let s = 0; s < chunk.length; s += 10) {
+                const sub = chunk.slice(s, s + 10);
+                if (limitReached) {
+                  badSlices.push(...sub);
+                  continue;
+                }
+                if (sub.length > 1) {
+                  try {
+                    const subCreated = await cmsClient.createStagedItemsBulk(
+                      collectionId,
+                      locale,
+                      sub.map((r) => ({
+                        fieldData: r.patchFieldData,
+                        isDraft: r.publishState?.isDraft !== false,
+                        isArchived: Boolean(r.publishState?.isArchived)
+                      })),
+                      { isDraft: true }
+                    );
+                    for (let j = 0; j < sub.length; j++) {
+                      const r = sub[j];
+                      const created = subCreated[j];
+                      summary.completed++;
+                      summary.created++;
+                      ledger.push({
+                        operationId: `op_${crypto.randomBytes(5).toString('hex')}`,
+                        rowNumber: r.rowNumber,
+                        slug: r.slug,
+                        action: 'create',
+                        outcome: 'completed',
+                        itemId: created?.id || null,
+                        error: null
+                      });
+                    }
+                    emitProgress();
+                    continue;
+                  } catch (subErr) {
+                    if (isCmsPlanLimitError(subErr)) {
+                      limitReached = true;
+                      limitMessage =
+                        'Maximum Webflow CMS items limit reached on your current site plan. Add CMS Hosting in Webflow to create more items.';
+                    }
+                    badSlices.push(...sub);
+                    continue;
+                  }
+                }
+                badSlices.push(...sub);
+              }
+              remainingChunk = badSlices;
+            }
           }
         }
 
