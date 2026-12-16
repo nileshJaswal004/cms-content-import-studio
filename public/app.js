@@ -1214,14 +1214,19 @@ function appendResultsPage() {
       const planRow = rowByNum.get(entry.rowNumber);
       const titleText = escapeHtml(planRow?.name || entry.slug || `Record ${entry.rowNumber}`);
 
-      let badgeLabel = 'Draft';
-      let badgeClass = 'badge-draft';
-      let detailText = 'Created as a draft.';
+      const pubState = planRow?.publishState || 'Draft';
+      let badgeLabel = pubState === 'Staged' ? 'Created · Staged' : pubState === 'Archived' ? 'Created · Archived' : 'Created · Draft';
+      let badgeClass = 'badge-create';
+      let detailText = pubState === 'Staged'
+        ? 'Created and staged for publish in Webflow.'
+        : pubState === 'Archived'
+        ? 'Created as archived in Webflow.'
+        : 'Created as a draft in Webflow.';
 
       if (entry.outcome === 'completed' && entry.action === 'update') {
-        badgeLabel = 'Staged';
-        badgeClass = 'badge-staged';
-        detailText = 'Updated the staged summary.';
+        badgeLabel = 'Updated';
+        badgeClass = 'badge-update';
+        detailText = 'Updated existing item in Webflow CMS.';
       } else if (entry.outcome === 'failed' || entry.outcome === 'uncertain') {
         badgeLabel = 'Failed';
         badgeClass = 'badge-failed';
