@@ -1080,6 +1080,22 @@ async function commitImport() {
         if (b.limitReached) {
           limitReached = true;
           limitMessage = b.limitMessage;
+          for (let remIdx = i + 1; remIdx < batches.length; remIdx++) {
+            for (const r of batches[remIdx]) {
+              summary.skipped++;
+              allLedger.push({
+                operationId: `skip_${r.rowNumber}`,
+                rowNumber: r.rowNumber,
+                slug: r.slug,
+                action: r.classification === 'Update' ? 'update' : 'create',
+                outcome: 'skipped',
+                itemId: r.targetItemId || null,
+                error: 'Stopped: Webflow CMS item limit reached on your current plan.'
+              });
+            }
+          }
+          setProgressVisual(100, `Stopped at ${summary.completed} of ${eligible.length} records (plan limit reached)`);
+          break;
         }
         processedEligible += batchRows.length;
         const pct = Math.max(5, Math.round((processedEligible / Math.max(1, eligible.length)) * 100));
