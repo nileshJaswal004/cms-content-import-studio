@@ -993,7 +993,7 @@ async function commitImport() {
         }
       }
 
-      const batches = chunkRowsBySize(eligible, 100, 1.5 * 1024 * 1024);
+      const batches = chunkRowsBySize(eligible, 100, 3.5 * 1024 * 1024);
       const summary = {
         total: state.plan.counts.total,
         completed: 0,
