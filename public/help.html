@@ -1,48 +1,221 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Help &amp; Documentation — CMS Content Import Studio</title>
+  <title>Help &amp; Features Guide — CMS Content Import Studio</title>
   <link rel="icon" type="image/png" href="./favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    (function(){try{var t=localStorage.getItem('studio_theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+  </script>
   <link rel="stylesheet" href="./styles.css" />
+  <style>
+    .help-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+      margin: 14px 0 22px;
+    }
+    .help-feature-card {
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+    }
+    .help-feature-card strong {
+      display: block;
+      font-size: 13px;
+      color: var(--ink-primary);
+      margin-bottom: 4px;
+    }
+    .help-feature-card p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      line-height: 1.5;
+    }
+    .help-toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 14px 0 22px;
+    }
+    .help-toc a {
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border-subtle);
+      color: var(--ink-secondary);
+    }
+    .help-toc a:hover {
+      border-color: var(--accent-border);
+      color: var(--ink-primary);
+      text-decoration: none;
+    }
+    .prose h3 {
+      margin: 26px 0 8px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      padding-top: 14px;
+      border-top: 1px solid var(--border-subtle);
+    }
+    .prose h3:first-child {
+      margin-top: 6px;
+      padding-top: 0;
+      border-top: none;
+    }
+    .prose code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--bg-surface-2);
+      border: 1px solid var(--border-subtle);
+      color: var(--accent-ink);
+    }
+    .studio-footer {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border-subtle);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+  </style>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <h1 class="brand-title">CMS Content Import Studio</h1>
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <rect x="3" y="4" width="14" height="16" rx="2.5" stroke="currentColor" stroke-width="2" />
+            <path d="M3 9.5H17M8.5 9.5V20" stroke="currentColor" stroke-width="2" />
+            <path d="M14 14L20.5 7.5M20.5 7.5H16M20.5 7.5V12" stroke="#93C5FD" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">CMS Content Import Studio</h1>
+          <span class="brand-pill">Help &amp; Docs</span>
+        </div>
+      </div>
       <div class="topbar-meta">
-        <a href="/cms-content-import-studio" class="btn btn-secondary btn-sm">Back to Studio</a>
+        <a href="/cms-content-import-studio" class="btn btn-primary btn-sm">Back to Studio</a>
       </div>
     </div>
   </header>
+
   <main class="container">
     <div class="studio-shell">
-      <div class="section-head">
-        <h2 class="page-title">Help &amp; Quick Guide</h2>
-        <p class="muted">How to connect Webflow and import CSVs safely as staged drafts.</p>
+      <div class="panel-head">
+        <span class="eyebrow-tag">Documentation</span>
+        <h2 class="page-title">Usage &amp; Features Guide</h2>
+        <p class="muted">Complete walkthrough for importing CSVs and Google Sheets into Webflow CMS safely as staged drafts.</p>
       </div>
+
+      <nav class="help-toc" aria-label="Guide sections">
+        <a href="#features">Key Features</a>
+        <a href="#step-1">1. Connect &amp; Upload</a>
+        <a href="#step-2">2. Map, Transform &amp; Filter</a>
+        <a href="#step-3">3. Dry-Run Preview &amp; Inline Fix</a>
+        <a href="#step-4">4. Bulk Import &amp; Audit Logs</a>
+        <a href="#conflicts">Conflict Reference</a>
+        <a href="#field-types">Supported Field Types</a>
+      </nav>
+
       <div class="prose">
-        <h3>1. Connect Your Webflow Account</h3>
-        <p>Click <strong>Connect Webflow</strong> for 1-click Webflow OAuth, or click <strong>Use API Token</strong> to paste a Webflow Site/Workspace API token with <code>cms:read</code>, <code>cms:write</code>, and <code>sites:read</code> permissions.</p>
-        <h3>2. Upload &amp; Map CSV Columns</h3>
-        <p>Upload a UTF-8 CSV (up to 2 MB and 1,000 data rows). Map your CSV headers to CMS fields—your custom mappings are remembered per site and collection for recurring imports.</p>
-        <h3>3. Review Dry-Run Preview</h3>
-        <p>Every row is classified as <strong>Create</strong>, <strong>Update</strong>, <strong>Unchanged</strong>, or <strong>Conflict</strong>. Any conflict disables importing until resolved.</p>
-        <h3>When Rows Are Flagged as Conflict</h3>
+        <h3 id="features">Key Features Overview</h3>
+        <div class="help-grid">
+          <div class="help-feature-card">
+            <strong>Up to 25 MB &amp; 10,000 Rows</strong>
+            <p>Browser-side RFC-4180 CSV parsing with chunked dry-run previews and 100-item Webflow Bulk API execution.</p>
+          </div>
+          <div class="help-feature-card">
+            <strong>Google Sheets &amp; CSV URLs</strong>
+            <p>Paste a public Google Sheet link or HTTPS CSV URL to fetch directly without downloading files.</p>
+          </div>
+          <div class="help-feature-card">
+            <strong>No-Code Transforms &amp; Markdown</strong>
+            <p>Apply Trim, Case, Prefix/Suffix, Find &amp; Replace, Default Fallback, and Markdown → RichText per column.</p>
+          </div>
+          <div class="help-feature-card">
+            <strong>1-Click Batch Field Creation</strong>
+            <p>Create missing Webflow CMS fields individually or in bulk directly from unmapped CSV columns.</p>
+          </div>
+          <div class="help-feature-card">
+            <strong>Smart References &amp; Auto-Slug</strong>
+            <p>Match Reference/MultiReference items by display name or slug, and auto-generate clean slugs from Name.</p>
+          </div>
+          <div class="help-feature-card">
+            <strong>Inline Conflict Fix &amp; Safety</strong>
+            <p>Edit broken rows right inside Preview, plus pre-write drift checks, 429 backoff, and 409 plan-limit halting.</p>
+          </div>
+        </div>
+
+        <h3 id="step-1">1. Connect Your Webflow Account &amp; Upload Data</h3>
         <ul>
-          <li><strong>Duplicate input slug in CSV:</strong> Flags every row sharing the same trimmed, lowercased slug.</li>
-          <li><strong>Missing or ambiguous reference:</strong> Referenced slug is not found in published non-archived items, or matches multiple items.</li>
-          <li><strong>Invalid slug format:</strong> Slug must be lowercase hyphenated (<code>a-z</code>, <code>0-9</code>, and <code>-</code> only).</li>
-          <li><strong>Reserved system slug:</strong> Uses <code>new</code>, <code>edit</code>, <code>admin</code>, <code>api</code>, <code>cms</code>, <code>index</code>, <code>preview</code>, or <code>draft</code>.</li>
-          <li><strong>Blank required field:</strong> Required <code>Name</code>, <code>Slug</code>, or <code>Reference</code> is empty.</li>
-          <li><strong>Archived target:</strong> Matching CMS item is archived in Webflow.</li>
-          <li><strong>Live slug reserved by pending edit:</strong> A live item still holds that slug while its staged draft renamed it.</li>
-          <li><strong>Pending staged changes:</strong> A published live item has unpublished draft edits that the import would overwrite.</li>
+          <li><strong>Connect via OAuth or API Token:</strong> Click <strong>Connect Webflow</strong> for 1-click OAuth (with multi-site switching in the topbar), or click <strong>Use API Token</strong> to paste a Webflow Site/Workspace token with <code>cms:read</code>, <code>cms:write</code>, and <code>sites:read</code> permissions. Credentials stay encrypted inside an <code>HttpOnly</code> server session cookie.</li>
+          <li><strong>Target Collection &amp; Locale:</strong> Pick your destination CMS collection and target locale (<code>cmsLocaleId</code> for localized Webflow sites). Click <strong>Download CSV template</strong> to export a ready-to-fill CSV matching your collection's schema.</li>
+          <li><strong>Upload CSV or Fetch URL:</strong> Drop a UTF-8 CSV (up to <code>25 MB</code> and <code>10,000</code> rows) or paste a Google Sheets link (shared as <em>"Anyone with the link (Viewer)"</em> or published to web as CSV) or public HTTPS CSV URL.</li>
         </ul>
-        <h3>4. Import Drafts &amp; Publish in Webflow</h3>
-        <p>Imports write only staged drafts (<code>isDraft: true</code>) and never auto-publish. Review imported items in Webflow CMS before publishing.</p>
+
+        <h3 id="step-2">2. Map Fields, Apply Transforms &amp; Filter Rows</h3>
+        <ul>
+          <li><strong>Compact Field Mapping:</strong> Map each Webflow CMS field to a CSV column (or leave optional fields ignored). Custom mappings are saved per site and collection for repeat imports.</li>
+          <li><strong>Auto-Generate Slug from Name:</strong> Enable <em>Auto-generate Slug from Name</em> if your CSV lacks a Slug column or has blank slug cells.</li>
+          <li><strong>Publish State Mapping:</strong> Optionally map a CSV column to <strong>Publish State</strong> using values <code>Draft</code>, <code>Staged</code>, or <code>Archived</code>. When unmapped, items safely default to <code>Draft</code> (<code>isDraft: true</code>).</li>
+          <li><strong>Create Missing CMS Fields:</strong> Click <strong>+ New CMS field</strong> or use the <strong>Unmapped CSV columns</strong> panel to batch-create multiple missing Webflow fields in one click.</li>
+          <li><strong>Column Transforms (<code>ƒx</code>):</strong> Click <code>ƒx</code> on any mapped row to configure:
+            <ul>
+              <li>Trim leading/trailing whitespace &amp; text case conversion (<code>lowercase</code>, <code>UPPERCASE</code>, <code>Title Case</code>)</li>
+              <li>Add URL/text prefix or suffix (e.g., prepending a CDN domain)</li>
+              <li>Find &amp; Replace and Default Fallback value for blank cells</li>
+              <li>Custom delimiter conversion to semicolon (<code>;</code>) for <code>MultiReference</code> columns</li>
+              <li><strong>Markdown → RichText:</strong> Converts headings, bold/italic, lists, links, fenced code blocks, and math into Webflow RichText HTML</li>
+            </ul>
+          </li>
+          <li><strong>Conditional Row Filtering:</strong> Filter rows before Preview using <code>equals</code>, <code>does not equal</code>, <code>contains</code>, <code>is not empty</code>, or <code>is empty</code> (for example, <code>Status equals Ready</code>).</li>
+          <li><strong>Optional Reference Handling:</strong> Check <em>Leave missing optional references empty</em> to skip unresolved optional slugs/names instead of flagging them as Conflicts.</li>
+        </ul>
+
+        <h3 id="step-3">3. Review Dry-Run Preview &amp; Fix Conflicts Inline</h3>
+        <ul>
+          <li><strong>Row Classifications:</strong> Every row is classified as <strong>Create</strong> (new item), <strong>Update</strong> (matched by slug with <code>before → after</code> diffs), <strong>Unchanged</strong> (skipped automatically), or <strong>Conflict</strong>.</li>
+          <li><strong>Filter, Search &amp; Exclude:</strong> Click the KPI stat cards (<code>Create</code>, <code>Update</code>, <code>Unchanged</code>, <code>Conflict</code>) to filter, search by title or slug, or uncheck individual rows to exclude them.</li>
+          <li><strong>Edit &amp; Fix Inline:</strong> Click <strong>Edit &amp; fix</strong> on any Conflict row to repair a bad slug, date, URL, or reference right inside Preview and re-validate immediately without re-uploading your CSV.</li>
+          <li><strong>Skip Conflicts Mode:</strong> Enable <em>Skip conflict rows and import valid rows only</em> or click <strong>Download conflicts CSV</strong> to export problematic rows for offline cleanup.</li>
+        </ul>
+
+        <h3 id="step-4">4. Execute Import, Progress &amp; Audit Logs</h3>
+        <ul>
+          <li><strong>Fast Execution &amp; Live Progress:</strong> Imports of <code>&le; 100</code> rows stream live per-item progress via SSE (with 3x parallel writes and automatic <code>fileId</code> caching for repeated image URLs). Larger imports (<code>101–10,000</code> rows) execute in 100-item Webflow Bulk API batches.</li>
+          <li><strong>Built-in Guardrails:</strong> Pre-write schema and CMS drift checks prevent stale overwrites; <code>429 Retry-After</code> backoff handles rate limits; and <code>409</code> CMS plan-limit detection halts remaining creates immediately without wasting API calls.</li>
+          <li><strong>Audit Trail &amp; History:</strong> After completion, click <strong>Download audit CSV</strong> for a per-row report, open <strong>History</strong> in the topbar to inspect past runs, or click <strong>Review remaining rows</strong> after a partial/limit-halted import.</li>
+        </ul>
+
+        <h3 id="conflicts">When Rows Are Flagged as Conflict</h3>
+        <ul>
+          <li><strong>Duplicate input slug in CSV:</strong> Multiple rows share the same trimmed, lowercased slug.</li>
+          <li><strong>Missing or ambiguous reference:</strong> Referenced slug or display name is not found in published non-archived items, or matches multiple items.</li>
+          <li><strong>Invalid slug format:</strong> Slug must contain only lowercase letters (<code>a-z</code>), numbers (<code>0-9</code>), and hyphens (<code>-</code>).</li>
+          <li><strong>Reserved system slug:</strong> Uses a reserved keyword (<code>new</code>, <code>edit</code>, <code>admin</code>, <code>api</code>, <code>cms</code>, <code>index</code>, <code>preview</code>, or <code>draft</code>).</li>
+          <li><strong>Blank required field:</strong> A required <code>Name</code>, <code>Slug</code>, or required custom field is empty.</li>
+          <li><strong>Archived target:</strong> The matching CMS item is currently archived in Webflow.</li>
+          <li><strong>Live slug reserved by pending edit:</strong> A live item still holds that slug while its staged draft renamed it.</li>
+          <li><strong>Pending staged changes:</strong> A published item has unpublished staged edits that the import would overwrite.</li>
+        </ul>
+
+        <h3 id="field-types">Supported Webflow CMS Field Types</h3>
+        <p>
+          <code>PlainText</code>, <code>RichText</code> (HTML &amp; Markdown), <code>Number</code>, <code>Switch</code> (<code>true/false</code>, <code>yes/no</code>, <code>1/0</code>), <code>Option</code>, <code>Email</code>, <code>Link</code> (valid HTTP/HTTPS URL), <code>DateTime</code> (ISO 8601), <code>Image</code>, <code>MultiImage</code>, <code>Reference</code> (matched by name or slug), and <code>MultiReference</code> (semicolon or custom-delimiter separated).
+        </p>
       </div>
+
       <footer class="studio-footer">
         <span>CMS Content Import Studio · <a href="/help">Help</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span>
       </footer>
